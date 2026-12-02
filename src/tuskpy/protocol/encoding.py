@@ -1,0 +1,329 @@
+"""tuskpy marshalling and unmarshalling of messages."""
+
+import struct
+from enum import IntEnum
+from typing import assert_never
+
+from tuskpy.protocol.errors import WireEncodingError
+from tuskpy.protocol.messages import (
+    AuthenticationOk,
+    CommandComplete,
+    DataRow,
+    FieldDescription,
+    Query,
+    ReadyForQuery,
+    RowDescription,
+    Terminate,
+)
+
+TYPE_BYTE_SIZE = 1
+"""The size of the type byte at the start of a message."""
+
+LENGTH_FIELD_SIZE = 4
+"""The size of the length field. The length field counts itself."""
+
+HEADER_SIZE = TYPE_BYTE_SIZE + LENGTH_FIELD_SIZE
+"""The size of the header: the type byte, then the length field."""
+
+FIELD_COUNT_SIZE = 2
+"""The size of the field count in a RowDescription message."""
+
+FIELD_DESCRIPTION_FIXED_PART = struct.Struct("!ihihih")
+"""The parts of a field description after the name, in wire order.
+
+Table OID (Int32), column attribute number (Int16), type OID (Int32),
+type size (Int16), type modifier (Int32), format code (Int16).
+"""
+
+COLUMN_COUNT_SIZE = 2
+"""The size of the column count in a DataRow message."""
+
+VALUE_LENGTH_SIZE = 4
+"""The size of the value length before each column value."""
+
+NULL_VALUE_SIZE = -1
+"""The value size that means NULL."""
+
+STRING_TERMINATOR = b"\x00"
+"""The byte that ends each text field in the tuskpy encoding."""
+
+
+Message = (
+    Terminate
+    | AuthenticationOk
+    | ReadyForQuery
+    | RowDescription
+    | Query
+    | CommandComplete
+    | DataRow
+)
+"""A protocol message."""
+
+
+class MessageType(IntEnum):
+    """The type byte of each protocol message in the tuskpy encoding."""
+
+    TERMINATE = ord("X")
+    AUTHENTICATION_OK = ord("R")
+    READY_FOR_QUERY = ord("Z")
+    QUERY = ord("Q")
+    COMMAND_COMPLETE = ord("C")
+    ROW_DESCRIPTION = ord("T")
+    DATA_ROW = ord("D")
+
+
+def _encode_text(field: str, text: str) -> bytes:
+    """Turn text into UTF-8 bytes with a terminator."""
+    if STRING_TERMINATOR.decode("utf-8") in text:
+        raise WireEncodingError(f"{field} contains a zero byte: {text!r}")
+
+    return text.encode("utf-8") + STRING_TERMINATOR
+
+
+def _decode_string_payload(field: str, length: int, data: bytes) -> str:
+    """Turn a payload that is one String into text."""
+    payload_size = length - LENGTH_FIELD_SIZE
+    (field_bytes,) = struct.unpack_from(f"!{payload_size}s", data, HEADER_SIZE)
+
+    if not field_bytes.endswith(STRING_TERMINATOR):
+        raise WireEncodingError(f"{field} has no terminator: {field_bytes!r}")
+
+    text_bytes = field_bytes.removesuffix(STRING_TERMINATOR)
+
+    if STRING_TERMINATOR in text_bytes:
+        raise WireEncodingError(f"{field} contains a zero byte: {field_bytes!r}")
+
+    return _decode_text(field, text_bytes)
+
+
+def _decode_text(field: str, text_bytes: bytes) -> str:
+    """Turn the UTF-8 bytes of a text field into text."""
+    try:
+        return text_bytes.decode("utf-8")
+    except UnicodeDecodeError as err:
+        raise WireEncodingError(f"{field} must be UTF-8: {text_bytes!r}") from err
+
+
+def _decode_field(
+    data: bytes, offset: int, message_end: int
+) -> tuple[FieldDescription, int]:
+    """Turn the bytes of one field description at offset into a FieldDescription.
+
+    Return the field description and the offset of the next byte after it.
+    """
+    try:
+        name_end = data.index(STRING_TERMINATOR, offset, message_end)
+    except ValueError as err:
+        raise WireEncodingError(
+            f"field name has no terminator: {data[offset:message_end]!r}"
+        ) from err
+
+    name = _decode_text("field name", data[offset:name_end])
+
+    fixed_part_offset = name_end + len(STRING_TERMINATOR)
+    field_end = fixed_part_offset + FIELD_DESCRIPTION_FIXED_PART.size
+    if field_end > message_end:
+        raise WireEncodingError(
+            f"field description runs past the message end: {data[offset:message_end]!r}"
+        )
+
+    (
+        table_oid,
+        column_attribute_number,
+        type_oid,
+        type_size,
+        type_modifier,
+        format_code,
+    ) = FIELD_DESCRIPTION_FIXED_PART.unpack_from(data, fixed_part_offset)
+
+    field = FieldDescription(
+        name=name,
+        table_oid=table_oid,
+        column_attribute_number=column_attribute_number,
+        type_oid=type_oid,
+        type_size=type_size,
+        type_modifier=type_modifier,
+        format_code=format_code,
+    )
+    return field, field_end
+
+
+def _decode_value(
+    data: bytes, offset: int, message_end: int
+) -> tuple[bytes | None, int]:
+    """Extract the bytes of one column value at offset.
+
+    Return the extracted column value (None for NULL) and the offset of the
+    next byte after it.
+
+    The caller makes sure that the value size is inside the message.
+    """
+    (value_size,) = struct.unpack_from("!i", data, offset)
+    start = offset + VALUE_LENGTH_SIZE
+    if value_size == NULL_VALUE_SIZE:
+        return None, start
+
+    if value_size < NULL_VALUE_SIZE:
+        raise WireEncodingError(f"value size is below -1: {value_size}")
+
+    value_end = start + value_size
+    if value_end > message_end:
+        raise WireEncodingError(
+            f"value runs past the message end: {data[offset:message_end]!r}"
+        )
+
+    return data[start:value_end], value_end
+
+
+def _encode_field(field: FieldDescription) -> bytes:
+    """Turn a field description into bytes."""
+    name_bytes = _encode_text("field name", field.name)
+    fixed_part_bytes = FIELD_DESCRIPTION_FIXED_PART.pack(
+        field.table_oid,
+        field.column_attribute_number,
+        field.type_oid,
+        field.type_size,
+        field.type_modifier,
+        field.format_code,
+    )
+    return name_bytes + fixed_part_bytes
+
+
+def _encode_value(value: bytes | None) -> bytes:
+    """Turn a column value into a pair (column value length, column value)."""
+    if value is None:
+        return struct.pack("!i", NULL_VALUE_SIZE)
+
+    value_size = len(value)
+    length_bytes = struct.pack("!i", value_size)
+    return length_bytes + value
+
+
+class TuskpyEncoding:
+    """The tuskpy encoding: turns a protocol message into bytes and back."""
+
+    def encode(self, message: Message) -> bytes:
+        """Turn a protocol message into bytes."""
+        match message:
+            case AuthenticationOk():
+                message_type = MessageType.AUTHENTICATION_OK
+                payload = struct.pack("!i", 0)
+
+            case CommandComplete():
+                message_type = MessageType.COMMAND_COMPLETE
+                payload = _encode_text("command tag", message.command_tag)
+
+            case DataRow():
+                message_type = MessageType.DATA_ROW
+                column_count = len(message.values)
+                payload = struct.pack("!h", column_count)
+                payload += b"".join(_encode_value(value) for value in message.values)
+
+            case Query():
+                message_type = MessageType.QUERY
+                payload = _encode_text("query string", message.query_string)
+
+            case ReadyForQuery():
+                message_type = MessageType.READY_FOR_QUERY
+                error = (
+                    f"transaction status must be 1 byte: {message.transaction_status!r}"
+                )
+                try:
+                    payload = message.transaction_status.encode("ascii")
+                except UnicodeEncodeError as err:
+                    raise WireEncodingError(error) from err
+
+                if len(payload) != 1:
+                    raise WireEncodingError(error)
+
+            case Terminate():
+                message_type = MessageType.TERMINATE
+                payload = b""
+
+            case RowDescription():
+                message_type = MessageType.ROW_DESCRIPTION
+                field_count = len(message.fields)
+                payload = struct.pack("!h", field_count)
+                payload += b"".join(_encode_field(field) for field in message.fields)
+
+            case _ as unreachable:
+                assert_never(unreachable)
+
+        length = LENGTH_FIELD_SIZE + len(payload)
+        header = struct.pack("!Bi", message_type, length)
+        return header + payload
+
+    def decode(self, data: bytes) -> Message:
+        """Turn bytes into a protocol message."""
+        message_type, length = struct.unpack_from("!Bi", data)
+        message_end = TYPE_BYTE_SIZE + length
+
+        if message_type == MessageType.AUTHENTICATION_OK:
+            (code,) = struct.unpack_from("!i", data, HEADER_SIZE)
+
+            if code != 0:
+                raise WireEncodingError(f"unknown authentication code: {code}")
+
+            return AuthenticationOk()
+
+        if message_type == MessageType.TERMINATE:
+            return Terminate()
+
+        if message_type == MessageType.READY_FOR_QUERY:
+            (status_bytes,) = struct.unpack_from("!s", data, HEADER_SIZE)
+
+            try:
+                transaction_status = status_bytes.decode("ascii")
+            except UnicodeDecodeError as err:
+                raise WireEncodingError(
+                    f"transaction status must be ASCII: {status_bytes!r}"
+                ) from err
+
+            return ReadyForQuery(transaction_status=transaction_status)
+
+        if message_type == MessageType.QUERY:
+            query_string = _decode_string_payload("query string", length, data)
+            return Query(query_string=query_string)
+
+        if message_type == MessageType.COMMAND_COMPLETE:
+            command_tag = _decode_string_payload("command tag", length, data)
+            return CommandComplete(command_tag=command_tag)
+
+        if message_type == MessageType.DATA_ROW:
+            (column_count,) = struct.unpack_from("!h", data, HEADER_SIZE)
+            if column_count < 0:
+                raise WireEncodingError(f"column count is negative: {column_count}")
+
+            offset = HEADER_SIZE + COLUMN_COUNT_SIZE
+            values: list[bytes | None] = []
+            for _ in range(column_count):
+                if offset + VALUE_LENGTH_SIZE > message_end:
+                    raise WireEncodingError(f"column count is too high: {column_count}")
+                value, offset = _decode_value(data, offset, message_end)
+                values.append(value)
+
+            if offset < message_end:
+                raise WireEncodingError(f"column count is too low: {column_count}")
+
+            return DataRow(values=tuple(values))
+
+        if message_type == MessageType.ROW_DESCRIPTION:
+            (field_count,) = struct.unpack_from("!h", data, HEADER_SIZE)
+            if field_count < 0:
+                raise WireEncodingError(f"field count is negative: {field_count}")
+
+            offset = HEADER_SIZE + FIELD_COUNT_SIZE
+            fields: list[FieldDescription] = []
+
+            for _ in range(field_count):
+                if offset >= message_end:
+                    raise WireEncodingError(f"field count is too high: {field_count}")
+                field, offset = _decode_field(data, offset, message_end)
+                fields.append(field)
+
+            if offset < message_end:
+                raise WireEncodingError(f"field count is too low: {field_count}")
+
+            return RowDescription(fields=tuple(fields))
+
+        raise WireEncodingError(f"unknown message type: {chr(message_type)!r}")
