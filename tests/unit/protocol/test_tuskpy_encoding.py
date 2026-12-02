@@ -1,9 +1,12 @@
+import re
+
 import pytest
 
 from tuskpy.protocol import (
     AuthenticationOk,
     CommandComplete,
     DataRow,
+    ErrorResponse,
     FieldDescription,
     Query,
     ReadyForQuery,
@@ -425,5 +428,241 @@ def test_data_row_with_a_negative_column_count_does_not_decode(data, column_coun
 
     with pytest.raises(
         WireEncodingError, match=f"column count is negative: {column_count}"
+    ):
+        encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("localized_severity", "message_text", "expected_hex"),
+    [
+        (
+            "ERROR",
+            'relation "users" does not exist',
+            "45 0000003b"
+            " 53 4552524f5200"
+            " 56 4552524f5200"
+            " 43 343250303100"
+            " 4d 72656c6174696f6e202275736572732220646f6573206e6f7420657869737400"
+            " 00",
+        ),
+        (
+            "FEHLER",
+            "Relation »users« existiert nicht",
+            "45 0000003f"
+            " 53 4645484c455200"
+            " 56 4552524f5200"
+            " 43 343250303100"
+            " 4d 52656c6174696f6e20c2bb7573657273c2ab20657869737469657274206e6963687400"
+            " 00",
+        ),
+    ],
+    ids=["english", "german-localized"],
+)
+def test_error_response_has_the_postgresql_bytes_and_survives_a_round_trip(
+    localized_severity, message_text, expected_hex
+):
+    encoding = TuskpyEncoding()
+    message = ErrorResponse(
+        localized_severity=localized_severity,
+        severity="ERROR",
+        code="42P01",
+        message=message_text,
+    )
+
+    data = encoding.encode(message)
+    decoded = encoding.decode(data)
+
+    assert data == bytes.fromhex(expected_hex)
+    assert decoded == message
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        bytes.fromhex(
+            "45 00000028"
+            " 53 4552524f5200"
+            " 56 4552524f5200"
+            " 5a 66757475726500"
+            " 43 343250303100"
+            " 4d 6f6f707300"
+            " 00"
+        ),
+        bytes.fromhex(
+            "45 00000028"
+            " 5a 66757475726500"
+            " 53 4552524f5200"
+            " 56 4552524f5200"
+            " 43 343250303100"
+            " 4d 6f6f707300"
+            " 00"
+        ),
+        bytes.fromhex(
+            "45 00000028"
+            " 53 4552524f5200"
+            " 56 4552524f5200"
+            " 43 343250303100"
+            " 4d 6f6f707300"
+            " 5a 66757475726500"
+            " 00"
+        ),
+        bytes.fromhex(
+            "45 0000002b"
+            " 53 4552524f5200"
+            " 78 ff00"
+            " 56 4552524f5200"
+            " 43 343250303100"
+            " 5a 66757475726500"
+            " 4d 6f6f707300"
+            " 00"
+        ),
+        bytes.fromhex(
+            "45 00000028"
+            " 53 4552524f5200"
+            " 56 4552524f5200"
+            " 5a 66757475726500"
+            " 43 343250303100"
+            " 4d 6f6f707300"
+            " 00"
+            " 58 00000004"
+        ),
+    ],
+    ids=[
+        "unknown-in-the-middle",
+        "unknown-first",
+        "unknown-last",
+        "two-unknown-one-not-utf8",
+        "stream",
+    ],
+)
+def test_error_response_with_an_unknown_field_type_decodes_without_that_field(data):
+    encoding = TuskpyEncoding()
+
+    decoded = encoding.decode(data)
+
+    assert decoded == ErrorResponse(
+        localized_severity="ERROR",
+        severity="ERROR",
+        code="42P01",
+        message="oops",
+    )
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        bytes.fromhex(
+            "45 0000001f 53 4552524f5200 56 4552524f5200 43 343250303100 4d 6f6f707300"
+        ),
+        bytes.fromhex(
+            "45 0000001f"
+            " 53 4552524f5200"
+            " 56 4552524f5200"
+            " 43 343250303100"
+            " 4d 6f6f707300"
+            " 58 00000004"
+        ),
+        bytes.fromhex(
+            "45 0000001f"
+            " 53 4552524f5200"
+            " 56 4552524f5200"
+            " 43 343250303100"
+            " 4d 6f6f707300"
+            " 00"
+        ),
+        bytes.fromhex(
+            "45 00000027"
+            " 53 4552524f5200"
+            " 56 4552524f5200"
+            " 43 343250303100"
+            " 4d 6f6f707300"
+            " 5a 66757475726500"
+            " 58 00000004"
+        ),
+        bytes.fromhex("45 00000004"),
+    ],
+    ids=[
+        "no-bytes-after-the-message",
+        "stream",
+        "zero-byte-after-the-message-end",
+        "unknown-field-last-in-a-stream",
+        "empty-payload",
+    ],
+)
+def test_error_response_without_a_list_terminator_does_not_decode(data):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(WireEncodingError, match="field list has no terminator"):
+        encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "extra_bytes"),
+    [
+        (
+            bytes.fromhex(
+                "45 00000022"
+                " 53 4552524f5200"
+                " 56 4552524f5200"
+                " 43 343250303100"
+                " 4d 6f6f707300"
+                " 00"
+                " 5a 00"
+            ),
+            b"Z\x00",
+        ),
+        (
+            bytes.fromhex(
+                "45 00000021"
+                " 53 4552524f5200"
+                " 56 4552524f5200"
+                " 43 343250303100"
+                " 4d 6f6f707300"
+                " 00"
+                " 00"
+            ),
+            b"\x00",
+        ),
+        (
+            bytes.fromhex(
+                "45 00000026"
+                " 53 4552524f5200"
+                " 56 4552524f5200"
+                " 43 343250303100"
+                " 4d 6f6f707300"
+                " 00"
+                " 4d 6f6f707300"
+            ),
+            b"Moops\x00",
+        ),
+        (
+            bytes.fromhex(
+                "45 00000022"
+                " 53 4552524f5200"
+                " 56 4552524f5200"
+                " 43 343250303100"
+                " 4d 6f6f707300"
+                " 00"
+                " 5a 00"
+                " 58 00000004"
+            ),
+            b"Z\x00",
+        ),
+    ],
+    ids=[
+        "unknown-field-after-the-terminator",
+        "second-terminator",
+        "known-field-after-the-terminator",
+        "stream",
+    ],
+)
+def test_error_response_with_bytes_after_the_list_terminator_does_not_decode(
+    data, extra_bytes
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(f"field list ends before the message end: {extra_bytes!r}"),
     ):
         encoding.decode(data)

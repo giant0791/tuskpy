@@ -1,4 +1,10 @@
-"""tuskpy marshalling and unmarshalling of messages."""
+"""tuskpy marshalling and unmarshalling of messages.
+
+The PostgreSQL type of a field selects the codec, not the meaning of the field:
+
+- A Byte1 field (a type byte, a field type, a transaction status) uses ASCII.
+- A String field uses UTF-8 and ends with a terminator.
+"""
 
 import struct
 from enum import IntEnum
@@ -9,6 +15,7 @@ from tuskpy.protocol.messages import (
     AuthenticationOk,
     CommandComplete,
     DataRow,
+    ErrorResponse,
     FieldDescription,
     Query,
     ReadyForQuery,
@@ -47,6 +54,9 @@ NULL_VALUE_SIZE = -1
 STRING_TERMINATOR = b"\x00"
 """The byte that ends each text field in the tuskpy encoding."""
 
+FIELD_TYPE_SIZE = 1
+"""The size of the field type byte before each field in an ErrorResponse."""
+
 
 Message = (
     Terminate
@@ -56,6 +66,7 @@ Message = (
     | Query
     | CommandComplete
     | DataRow
+    | ErrorResponse
 )
 """A protocol message."""
 
@@ -70,6 +81,21 @@ class MessageType(IntEnum):
     COMMAND_COMPLETE = ord("C")
     ROW_DESCRIPTION = ord("T")
     DATA_ROW = ord("D")
+    ERROR_RESPONSE = ord("E")
+
+
+class ErrorFieldType(IntEnum):
+    """The field type byte of each ErrorResponse field in the tuskpy encoding."""
+
+    LOCALIZED_SEVERITY = ord("S")
+    SEVERITY = ord("V")
+    CODE = ord("C")
+    MESSAGE = ord("M")
+
+    @property
+    def field(self) -> str:
+        """The field name in words, for the error text."""
+        return self.name.lower().replace("_", " ")
 
 
 def _encode_text(field: str, text: str) -> bytes:
@@ -199,6 +225,61 @@ def _encode_value(value: bytes | None) -> bytes:
     return length_bytes + value
 
 
+def _encode_error(message: ErrorResponse) -> bytes:
+    """Turn an ErrorResponse into the bytes of its fields and the terminator."""
+    fields = (
+        (ErrorFieldType.LOCALIZED_SEVERITY, message.localized_severity),
+        (ErrorFieldType.SEVERITY, message.severity),
+        (ErrorFieldType.CODE, message.code),
+        (ErrorFieldType.MESSAGE, message.message),
+    )
+    payload = b"".join(
+        bytes([field_type]) + _encode_text(field_type.field, text)
+        for field_type, text in fields
+    )
+    return payload + STRING_TERMINATOR
+
+
+def _decode_error(data: bytes, message_end: int) -> ErrorResponse:
+    """Turn the bytes of an ErrorResponse into an ErrorResponse.
+
+    Unknown field types are skipped, as the PostgreSQL documentation requires.
+    """
+    offset = HEADER_SIZE
+    texts: dict[ErrorFieldType, str] = {}
+
+    while offset < message_end and data[offset] != STRING_TERMINATOR[0]:
+        field_type_byte = data[offset]
+        text_start = offset + FIELD_TYPE_SIZE
+        text_end = data.index(STRING_TERMINATOR, text_start, message_end)
+
+        offset = text_end + len(STRING_TERMINATOR)
+        if field_type_byte not in ErrorFieldType:
+            # unknown field, skip it
+            continue
+
+        field_type = ErrorFieldType(field_type_byte)
+        texts[field_type] = _decode_text(field_type.field, data[text_start:text_end])
+
+    if offset >= message_end:
+        raise WireEncodingError(
+            f"field list has no terminator: {data[HEADER_SIZE:message_end]!r}"
+        )
+
+    list_end = offset + len(STRING_TERMINATOR)
+    if list_end < message_end:
+        raise WireEncodingError(
+            f"field list ends before the message end: {data[list_end:message_end]!r}"
+        )
+
+    return ErrorResponse(
+        localized_severity=texts[ErrorFieldType.LOCALIZED_SEVERITY],
+        severity=texts[ErrorFieldType.SEVERITY],
+        code=texts[ErrorFieldType.CODE],
+        message=texts[ErrorFieldType.MESSAGE],
+    )
+
+
 class TuskpyEncoding:
     """The tuskpy encoding: turns a protocol message into bytes and back."""
 
@@ -245,6 +326,10 @@ class TuskpyEncoding:
                 field_count = len(message.fields)
                 payload = struct.pack("!h", field_count)
                 payload += b"".join(_encode_field(field) for field in message.fields)
+
+            case ErrorResponse():
+                message_type = MessageType.ERROR_RESPONSE
+                payload = _encode_error(message)
 
             case _ as unreachable:
                 assert_never(unreachable)
@@ -325,5 +410,8 @@ class TuskpyEncoding:
                 raise WireEncodingError(f"field count is too low: {field_count}")
 
             return RowDescription(fields=tuple(fields))
+
+        if message_type == MessageType.ERROR_RESPONSE:
+            return _decode_error(data, message_end)
 
         raise WireEncodingError(f"unknown message type: {chr(message_type)!r}")

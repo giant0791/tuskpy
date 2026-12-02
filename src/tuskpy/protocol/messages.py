@@ -101,3 +101,33 @@ class DataRow:
     The message does not decode the values, because the format code is
     in RowDescription.
     """
+
+
+@dataclass(frozen=True)
+class ErrorResponse:
+    """An error occurred in the backend."""
+
+    localized_severity: str
+    """The severity.
+
+    The field contents are ERROR, FATAL, or PANIC (in an error message),
+    or a localized translation of one of these.
+    """
+
+    severity: str
+    """The severity, never localized.
+
+    The field contents are ERROR, FATAL, or PANIC (in an error message).
+    This is identical to localized_severity except that the contents are
+    never localized.
+    """
+
+    code: str
+    """The SQLSTATE code for the error. Not localizable."""
+
+    message: str
+    """The primary human-readable error message.
+
+    This should be accurate but terse (typically one line).
+    The text can be localized. Use code, not message, to identify the error.
+    """
