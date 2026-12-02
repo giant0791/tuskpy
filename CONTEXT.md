@@ -40,6 +40,10 @@ _Avoid_: custom protocol, JSON protocol
 The binary **wire encoding** of PostgreSQL protocol v3, which `psql` and `psycopg` use.
 _Avoid_: Postgres format, native protocol
 
+**Wire encoding error**:
+The error when a **wire encoding** cannot turn a **protocol message** into bytes, or cannot turn bytes into a **protocol message**.
+_Avoid_: protocol error, encoding error (when you mean a text codec error)
+
 ### SQL processing
 
 **SQL compiler**:
@@ -49,6 +53,10 @@ _Avoid_: SQL front end, query compiler
 **Syntax tree**:
 The tree that the **SQL compiler** produces from one SQL statement, before name resolution.
 _Avoid_: parse tree, AST (when you mean the resolved form)
+
+**SQL error**:
+The error when the server cannot run one SQL statement. It has a SQLSTATE code and a message. The **backend** sends it to the **frontend** as an `ErrorResponse`.
+_Avoid_: query error, compile error (when you mean any SQL error)
 
 ## Relationships
 
