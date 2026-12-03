@@ -748,3 +748,69 @@ def test_error_response_without_a_required_field_does_not_decode(
         match=re.escape(f"{missing_field} is missing: {field_list!r}"),
     ):
         encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "field_bytes"),
+    [
+        (
+            bytes.fromhex(
+                "45 0000001e"
+                " 53 4552524f5200"
+                " 56 4552524f5200"
+                " 43 343250303100"
+                " 4d 6f6f7073"
+            ),
+            b"Moops",
+        ),
+        (
+            bytes.fromhex(
+                "45 00000026"
+                " 53 4552524f5200"
+                " 56 4552524f5200"
+                " 43 343250303100"
+                " 4d 6f6f707300"
+                " 5a 667574757265"
+            ),
+            b"Zfuture",
+        ),
+        (
+            bytes.fromhex(
+                "45 0000001a 53 4552524f5200 56 4552524f5200 43 343250303100 4d"
+            ),
+            b"M",
+        ),
+        (
+            bytes.fromhex("45 0000000a 53 4552524f52"),
+            b"SERROR",
+        ),
+        (
+            bytes.fromhex(
+                "45 0000001e"
+                " 53 4552524f5200"
+                " 56 4552524f5200"
+                " 43 343250303100"
+                " 4d 6f6f7073"
+                " 58 00000004"
+            ),
+            b"Moops",
+        ),
+    ],
+    ids=[
+        "known-field-last",
+        "unknown-field-last",
+        "field-type-byte-only",
+        "only-field",
+        "stream",
+    ],
+)
+def test_error_response_with_a_field_text_without_its_terminator_does_not_decode(
+    data, field_bytes
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(f"field text has no terminator: {field_bytes!r}"),
+    ):
+        encoding.decode(data)

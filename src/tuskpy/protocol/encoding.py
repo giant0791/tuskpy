@@ -251,7 +251,12 @@ def _decode_error(data: bytes, message_end: int) -> ErrorResponse:
     while offset < message_end and data[offset] != STRING_TERMINATOR[0]:
         field_type_byte = data[offset]
         text_start = offset + FIELD_TYPE_SIZE
-        text_end = data.index(STRING_TERMINATOR, text_start, message_end)
+        try:
+            text_end = data.index(STRING_TERMINATOR, text_start, message_end)
+        except ValueError as err:
+            raise WireEncodingError(
+                f"field text has no terminator: {data[offset:message_end]!r}"
+            ) from err
 
         offset = text_end + len(STRING_TERMINATOR)
         if field_type_byte not in ErrorFieldType:
