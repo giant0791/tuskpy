@@ -666,3 +666,85 @@ def test_error_response_with_bytes_after_the_list_terminator_does_not_decode(
         match=re.escape(f"field list ends before the message end: {extra_bytes!r}"),
     ):
         encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "missing_field", "field_list"),
+    [
+        (
+            bytes.fromhex(
+                "45 0000001a 53 4552524f5200 56 4552524f5200 43 343250303100 00"
+            ),
+            "message",
+            b"SERROR\x00VERROR\x00C42P01\x00\x00",
+        ),
+        (
+            bytes.fromhex(
+                "45 00000019 56 4552524f5200 43 343250303100 4d 6f6f707300 00"
+            ),
+            "localized severity",
+            b"VERROR\x00C42P01\x00Moops\x00\x00",
+        ),
+        (
+            bytes.fromhex(
+                "45 00000019 53 4552524f5200 43 343250303100 4d 6f6f707300 00"
+            ),
+            "severity",
+            b"SERROR\x00C42P01\x00Moops\x00\x00",
+        ),
+        (
+            bytes.fromhex(
+                "45 00000019 53 4552524f5200 56 4552524f5200 4d 6f6f707300 00"
+            ),
+            "code",
+            b"SERROR\x00VERROR\x00Moops\x00\x00",
+        ),
+        (
+            bytes.fromhex("45 00000012 53 4552524f5200 4d 6f6f707300 00"),
+            "severity",
+            b"SERROR\x00Moops\x00\x00",
+        ),
+        (
+            bytes.fromhex("45 0000000d 5a 66757475726500 00"),
+            "localized severity",
+            b"Zfuture\x00\x00",
+        ),
+        (
+            bytes.fromhex("45 00000005 00"),
+            "localized severity",
+            b"\x00",
+        ),
+        (
+            bytes.fromhex(
+                "45 0000001a"
+                " 53 4552524f5200"
+                " 56 4552524f5200"
+                " 43 343250303100"
+                " 00"
+                " 58 00000004"
+            ),
+            "message",
+            b"SERROR\x00VERROR\x00C42P01\x00\x00",
+        ),
+    ],
+    ids=[
+        "no-message",
+        "no-localized-severity",
+        "no-severity",
+        "no-code",
+        "no-severity-and-no-code",
+        "only-unknown-fields",
+        "empty-field-list",
+        "stream",
+    ],
+)
+def test_error_response_without_a_required_field_does_not_decode(
+    data, missing_field, field_list
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(f"{missing_field} is missing: {field_list!r}"),
+    ):
+        encoding.decode(data)

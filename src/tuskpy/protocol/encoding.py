@@ -272,6 +272,12 @@ def _decode_error(data: bytes, message_end: int) -> ErrorResponse:
             f"field list ends before the message end: {data[list_end:message_end]!r}"
         )
 
+    missing = [field for field in ErrorFieldType if field not in texts]
+    if missing:
+        raise WireEncodingError(
+            f"{missing[0].field} is missing: {data[HEADER_SIZE:message_end]!r}"
+        )
+
     return ErrorResponse(
         localized_severity=texts[ErrorFieldType.LOCALIZED_SEVERITY],
         severity=texts[ErrorFieldType.SEVERITY],
