@@ -854,3 +854,35 @@ def test_error_response_with_a_field_text_that_is_not_utf8_does_not_decode(data,
         match=re.escape(f"{field} must be UTF-8: {b'\xff'!r}"),
     ):
         encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "error_text"),
+    [
+        (
+            bytes.fromhex(
+                "45 00000020"
+                " 53 4552524f5200"
+                " 56 4552524f5200"
+                " 43 343250303100"
+                " 00"
+                " 4d 6f6f707300"
+            ),
+            "field list ends before the message end: b'Moops\\x00'",
+        ),
+        (
+            bytes.fromhex(
+                "45 00000019 53 4552524f5200 56 4552524f5200 43 343250303100"
+            ),
+            "field list has no terminator: b'SERROR\\x00VERROR\\x00C42P01\\x00'",
+        ),
+    ],
+    ids=["field-after-the-list-terminator", "no-list-terminator"],
+)
+def test_error_response_with_a_bad_field_list_reports_the_list_before_a_missing_field(
+    data, error_text
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.decode(data)
