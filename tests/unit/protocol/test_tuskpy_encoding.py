@@ -814,3 +814,43 @@ def test_error_response_with_a_field_text_without_its_terminator_does_not_decode
         match=re.escape(f"field text has no terminator: {field_bytes!r}"),
     ):
         encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "field"),
+    [
+        (
+            bytes.fromhex(
+                "45 0000001c 53 ff00 56 4552524f5200 43 343250303100 4d 6f6f707300 00"
+            ),
+            "localized severity",
+        ),
+        (
+            bytes.fromhex(
+                "45 0000001c 53 4552524f5200 56 ff00 43 343250303100 4d 6f6f707300 00"
+            ),
+            "severity",
+        ),
+        (
+            bytes.fromhex(
+                "45 0000001c 53 4552524f5200 56 4552524f5200 43 ff00 4d 6f6f707300 00"
+            ),
+            "code",
+        ),
+        (
+            bytes.fromhex(
+                "45 0000001d 53 4552524f5200 56 4552524f5200 43 343250303100 4d ff00 00"
+            ),
+            "message",
+        ),
+    ],
+    ids=["localized-severity", "severity", "code", "message"],
+)
+def test_error_response_with_a_field_text_that_is_not_utf8_does_not_decode(data, field):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(f"{field} must be UTF-8: {b'\xff'!r}"),
+    ):
+        encoding.decode(data)
