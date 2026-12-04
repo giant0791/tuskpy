@@ -1,4 +1,5 @@
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -409,6 +410,30 @@ def test_row_description_with_a_negative_field_count_does_not_decode(data, field
         WireEncodingError, match=f"field count is negative: {field_count}"
     ):
         encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("fields", "error_text"),
+    [
+        (
+            (replace(ID_FIELD, name="i\x00d"),),
+            "field name contains a zero byte: 'i\\x00d'",
+        ),
+        (
+            (ID_FIELD, replace(NAME_FIELD, name="\x00")),
+            "field name contains a zero byte: '\\x00'",
+        ),
+    ],
+    ids=["inside", "only-zero-byte-in-the-second-field"],
+)
+def test_row_description_with_a_zero_byte_inside_a_field_name_does_not_encode(
+    fields, error_text
+):
+    encoding = TuskpyEncoding()
+    message = RowDescription(fields=fields)
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.encode(message)
 
 
 @pytest.mark.parametrize(
