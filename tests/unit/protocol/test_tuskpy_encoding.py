@@ -898,3 +898,32 @@ def test_startup_message_has_the_postgresql_bytes_and_survives_a_round_trip():
 
     assert data == bytes.fromhex("00000013 00030000 7573657200 7475736b00 00")
     assert decoded == message
+
+
+@pytest.mark.parametrize(
+    ("data", "list_bytes"),
+    [
+        (
+            bytes.fromhex("00000012 00030000 7573657200 7475736b00"),
+            b"user\x00tusk\x00",
+        ),
+        (
+            bytes.fromhex("00000012 00030000 7573657200 7475736b00 00"),
+            b"user\x00tusk\x00",
+        ),
+        (bytes.fromhex("00000008 00030000"), b""),
+    ],
+    ids=[
+        "no-bytes-after-the-message",
+        "zero-byte-after-the-message-end",
+        "version-only",
+    ],
+)
+def test_startup_message_without_a_list_terminator_does_not_decode(data, list_bytes):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(f"parameter list has no terminator: {list_bytes!r}"),
+    ):
+        encoding.decode_startup(data)

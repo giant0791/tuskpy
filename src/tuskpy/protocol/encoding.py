@@ -464,6 +464,7 @@ class TuskpyEncoding:
         offset = LENGTH_FIELD_SIZE
         (protocol_version,) = struct.unpack_from("!i", data, offset)
         offset += PROTOCOL_VERSION_SIZE
+        list_start = offset
 
         # decode the pairs of parameter name and value strings
         parameters: list[tuple[str, str]] = []
@@ -472,6 +473,10 @@ class TuskpyEncoding:
                 break
             name, value, offset = _decode_startup_pair(data, offset, message_end)
             parameters.append((name, value))
+
+        if offset >= message_end:
+            list_bytes = data[list_start:message_end]
+            raise WireEncodingError(f"parameter list has no terminator: {list_bytes!r}")
 
         return StartupMessage(
             protocol_version=protocol_version, parameters=tuple(parameters)
