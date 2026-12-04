@@ -41,6 +41,37 @@ def test_authentication_ok_has_the_postgresql_bytes_and_survives_a_round_trip():
 
 
 @pytest.mark.parametrize(
+    ("data", "error_text"),
+    [
+        (bytes.fromhex("52 00000008 00000003"), "unknown authentication code: 3"),
+        (bytes.fromhex("52 00000008 00000005"), "unknown authentication code: 5"),
+        (bytes.fromhex("52 00000008 ffffffff"), "unknown authentication code: -1"),
+    ],
+    ids=["cleartext-password", "md5-password", "negative"],
+)
+def test_authentication_with_an_unknown_code_does_not_decode(data, error_text):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "error_text"),
+    [
+        (bytes.fromhex("70 00000004"), "unknown message type: 'p'"),
+        (bytes.fromhex("00 00000004"), "unknown message type: '\\x00'"),
+    ],
+    ids=["password-message", "zero-byte"],
+)
+def test_message_with_an_unknown_type_does_not_decode(data, error_text):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.decode(data)
+
+
+@pytest.mark.parametrize(
     ("transaction_status", "expected"),
     [
         ("I", bytes.fromhex("5a 00000005 49")),
