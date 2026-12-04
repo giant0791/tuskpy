@@ -110,6 +110,17 @@ def test_query_without_a_string_terminator_does_not_decode():
         encoding.decode(data)
 
 
+def test_query_with_a_zero_byte_but_no_terminator_as_last_byte_does_not_decode():
+    encoding = TuskpyEncoding()
+    data = bytes.fromhex("51 00000007 61 00 62")
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape("query string has no terminator: b'a\\x00b'"),
+    ):
+        encoding.decode(data)
+
+
 @pytest.mark.parametrize(
     "data",
     [
