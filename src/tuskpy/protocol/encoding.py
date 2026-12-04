@@ -311,11 +311,23 @@ def _decode_startup_pair(
     This function returns the parameter's name, value, and the offset
     for the next read.
     """
-    # look up the string terminator
-    name_end = data.index(STRING_TERMINATOR, offset, message_end)
+    try:
+        name_end = data.index(STRING_TERMINATOR, offset, message_end)
+    except ValueError as err:
+        raise WireEncodingError(
+            f"parameter name has no terminator: {data[offset:message_end]!r}"
+        ) from err
+
     name = _decode_text("parameter name", data[offset:name_end])
     value_start = name_end + len(STRING_TERMINATOR)
-    value_end = data.index(STRING_TERMINATOR, value_start, message_end)
+
+    try:
+        value_end = data.index(STRING_TERMINATOR, value_start, message_end)
+    except ValueError as err:
+        raise WireEncodingError(
+            f"parameter value has no terminator: {data[value_start:message_end]!r}"
+        ) from err
+
     value = _decode_text("parameter value", data[value_start:value_end])
     offset = value_end + len(STRING_TERMINATOR)
     return name, value, offset

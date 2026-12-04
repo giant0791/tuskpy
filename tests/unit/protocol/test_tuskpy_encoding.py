@@ -995,3 +995,44 @@ def test_startup_message_with_any_minor_version_decodes(data, protocol_version):
     decoded = encoding.decode_startup(data)
 
     assert decoded == StartupMessage(protocol_version=protocol_version, parameters=())
+
+
+@pytest.mark.parametrize(
+    ("data", "error_text"),
+    [
+        (
+            bytes.fromhex("0000000c 00030000 75736572"),
+            "parameter name has no terminator: b'user'",
+        ),
+        (
+            bytes.fromhex("0000000c 00030000 75736572 00"),
+            "parameter name has no terminator: b'user'",
+        ),
+        (
+            bytes.fromhex("00000014 00030000 7573657200 7475736b00 6462"),
+            "parameter name has no terminator: b'db'",
+        ),
+        (
+            bytes.fromhex("00000011 00030000 7573657200 7475736b"),
+            "parameter value has no terminator: b'tusk'",
+        ),
+        (
+            bytes.fromhex("0000000d 00030000 7573657200"),
+            "parameter value has no terminator: b''",
+        ),
+    ],
+    ids=[
+        "name",
+        "name-terminator-after-the-message-end",
+        "name-of-the-second-pair",
+        "value",
+        "value-starts-at-the-message-end",
+    ],
+)
+def test_startup_message_with_a_text_without_its_terminator_does_not_decode(
+    data, error_text
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.decode_startup(data)
