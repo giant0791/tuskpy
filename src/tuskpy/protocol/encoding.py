@@ -129,6 +129,20 @@ def _decode_string_payload(field: str, length: int, data: bytes) -> str:
     return _decode_text(field, text_bytes)
 
 
+def _find_terminator(
+    field: str, data: bytes, start: int, message_end: int, error_start: int
+) -> int:
+    """Find the next terminator in data[start:message_end] and return its position."""
+    try:
+        terminator_position = data.index(STRING_TERMINATOR, start, message_end)
+    except ValueError as err:
+        raise WireEncodingError(
+            f"{field} has no terminator: {data[error_start:message_end]!r}"
+        ) from err
+
+    return terminator_position
+
+
 def _decode_text(field: str, text_bytes: bytes) -> str:
     """Turn the UTF-8 bytes of a text field into text."""
     try:
@@ -144,13 +158,7 @@ def _decode_field(
 
     Return the field description and the offset of the next byte after it.
     """
-    try:
-        name_end = data.index(STRING_TERMINATOR, offset, message_end)
-    except ValueError as err:
-        raise WireEncodingError(
-            f"field name has no terminator: {data[offset:message_end]!r}"
-        ) from err
-
+    name_end = _find_terminator("field name", data, offset, message_end, offset)
     name = _decode_text("field name", data[offset:name_end])
 
     fixed_part_offset = name_end + len(STRING_TERMINATOR)
@@ -258,13 +266,7 @@ def _decode_error(data: bytes, message_end: int) -> ErrorResponse:
     while offset < message_end and data[offset] != STRING_TERMINATOR[0]:
         field_type_byte = data[offset]
         text_start = offset + FIELD_TYPE_SIZE
-        try:
-            text_end = data.index(STRING_TERMINATOR, text_start, message_end)
-        except ValueError as err:
-            raise WireEncodingError(
-                f"field text has no terminator: {data[offset:message_end]!r}"
-            ) from err
-
+        text_end = _find_terminator("field text", data, text_start, message_end, offset)
         offset = text_end + len(STRING_TERMINATOR)
         if field_type_byte not in ErrorFieldType:
             # unknown field, skip it
@@ -311,23 +313,12 @@ def _decode_startup_pair(
     This function returns the parameter's name, value, and the offset
     for the next read.
     """
-    try:
-        name_end = data.index(STRING_TERMINATOR, offset, message_end)
-    except ValueError as err:
-        raise WireEncodingError(
-            f"parameter name has no terminator: {data[offset:message_end]!r}"
-        ) from err
-
+    name_end = _find_terminator("parameter name", data, offset, message_end, offset)
     name = _decode_text("parameter name", data[offset:name_end])
     value_start = name_end + len(STRING_TERMINATOR)
-
-    try:
-        value_end = data.index(STRING_TERMINATOR, value_start, message_end)
-    except ValueError as err:
-        raise WireEncodingError(
-            f"parameter value has no terminator: {data[value_start:message_end]!r}"
-        ) from err
-
+    value_end = _find_terminator(
+        "parameter value", data, value_start, message_end, value_start
+    )
     value = _decode_text("parameter value", data[value_start:value_end])
     offset = value_end + len(STRING_TERMINATOR)
     return name, value, offset
