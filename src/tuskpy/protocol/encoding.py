@@ -478,6 +478,13 @@ class TuskpyEncoding:
             list_bytes = data[list_start:message_end]
             raise WireEncodingError(f"parameter list has no terminator: {list_bytes!r}")
 
+        list_end = offset + len(STRING_TERMINATOR)
+        if list_end < message_end:
+            extra_bytes = data[list_end:message_end]
+            raise WireEncodingError(
+                f"parameter list ends before the message end: {extra_bytes!r}"
+            )
+
         return StartupMessage(
             protocol_version=protocol_version, parameters=tuple(parameters)
         )

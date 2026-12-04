@@ -927,3 +927,34 @@ def test_startup_message_without_a_list_terminator_does_not_decode(data, list_by
         match=re.escape(f"parameter list has no terminator: {list_bytes!r}"),
     ):
         encoding.decode_startup(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "extra_bytes"),
+    [
+        (
+            bytes.fromhex("00000016 00030000 7573657200 7475736b00 00 787900"),
+            b"xy\x00",
+        ),
+        (
+            bytes.fromhex("00000014 00030000 7573657200 7475736b00 00 00"),
+            b"\x00",
+        ),
+        (bytes.fromhex("0000000a 00030000 00 00"), b"\x00"),
+    ],
+    ids=[
+        "text-after-the-list",
+        "second-list-terminator",
+        "empty-list-with-a-second-terminator",
+    ],
+)
+def test_startup_message_with_bytes_after_the_list_terminator_does_not_decode(
+    data, extra_bytes
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(f"parameter list ends before the message end: {extra_bytes!r}"),
+    ):
+        encoding.decode_startup(data)
