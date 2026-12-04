@@ -958,3 +958,40 @@ def test_startup_message_with_bytes_after_the_list_terminator_does_not_decode(
         match=re.escape(f"parameter list ends before the message end: {extra_bytes!r}"),
     ):
         encoding.decode_startup(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "major_version"),
+    [
+        (bytes.fromhex("00000008 04d2162e"), 1234),
+        (bytes.fromhex("00000009 00020000 00"), 2),
+        (bytes.fromhex("00000009 00040000 00"), 4),
+    ],
+    ids=["cancel-code", "version-2.0", "version-4.0"],
+)
+def test_startup_message_with_a_major_version_that_is_not_3_does_not_decode(
+    data, major_version
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(f"major protocol version is not 3: {major_version}"),
+    ):
+        encoding.decode_startup(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "protocol_version"),
+    [
+        (bytes.fromhex("00000009 00030002 00"), 196610),
+        (bytes.fromhex("00000009 0003ffff 00"), 262143),
+    ],
+    ids=["version-3.2", "version-3.65535"],
+)
+def test_startup_message_with_any_minor_version_decodes(data, protocol_version):
+    encoding = TuskpyEncoding()
+
+    decoded = encoding.decode_startup(data)
+
+    assert decoded == StartupMessage(protocol_version=protocol_version, parameters=())

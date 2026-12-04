@@ -61,6 +61,9 @@ FIELD_TYPE_SIZE = 1
 PROTOCOL_VERSION_SIZE = 4
 """The size of the protocol version in a StartupMessage."""
 
+MAJOR_VERSION_SUPPORTED = 3
+"""The protocol major version supported."""
+
 
 Message = (
     Terminate
@@ -463,6 +466,14 @@ class TuskpyEncoding:
         (message_end,) = struct.unpack_from("!i", data)
         offset = LENGTH_FIELD_SIZE
         (protocol_version,) = struct.unpack_from("!i", data, offset)
+        # the most significant 16 bits contain the major version
+        major_version = protocol_version >> 16
+        if major_version != MAJOR_VERSION_SUPPORTED:
+            raise WireEncodingError(
+                f"major protocol version is not {MAJOR_VERSION_SUPPORTED}: "
+                f"{major_version}"
+            )
+
         offset += PROTOCOL_VERSION_SIZE
         list_start = offset
 
