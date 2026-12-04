@@ -1081,3 +1081,40 @@ def test_startup_message_with_a_text_that_is_not_utf8_does_not_decode(data, erro
 
     with pytest.raises(WireEncodingError, match=re.escape(error_text)):
         encoding.decode_startup(data)
+
+
+@pytest.mark.parametrize(
+    ("parameters", "error_text"),
+    [
+        (
+            (("us\x00er", "tusk"),),
+            "parameter name contains a zero byte: 'us\\x00er'",
+        ),
+        (
+            (("\x00", "tusk"),),
+            "parameter name contains a zero byte: '\\x00'",
+        ),
+        (
+            (("user", "tu\x00sk"),),
+            "parameter value contains a zero byte: 'tu\\x00sk'",
+        ),
+        (
+            (("user", "tusk"), ("db", "a\x00")),
+            "parameter value contains a zero byte: 'a\\x00'",
+        ),
+    ],
+    ids=[
+        "name-inside",
+        "name-only-zero-byte",
+        "value-inside",
+        "value-of-the-second-pair",
+    ],
+)
+def test_startup_message_with_a_zero_byte_inside_a_text_does_not_encode(
+    parameters, error_text
+):
+    encoding = TuskpyEncoding()
+    message = StartupMessage(protocol_version=196608, parameters=parameters)
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.encode_startup(message)
