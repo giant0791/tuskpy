@@ -1047,3 +1047,37 @@ def test_startup_message_with_a_text_without_its_terminator_does_not_decode(
 
     with pytest.raises(WireEncodingError, match=re.escape(error_text)):
         encoding.decode_startup(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "error_text"),
+    [
+        (
+            bytes.fromhex("00000010 00030000 c300 7475736b00 00"),
+            "parameter name must be UTF-8: b'\\xc3'",
+        ),
+        (
+            bytes.fromhex("00000013 00030000 75ff657200 7475736b00 00"),
+            "parameter name must be UTF-8: b'u\\xffer'",
+        ),
+        (
+            bytes.fromhex("00000010 00030000 7573657200 c300 00"),
+            "parameter value must be UTF-8: b'\\xc3'",
+        ),
+        (
+            bytes.fromhex("0000001a 00030000 7573657200 7475736b00 646200 61ff6200 00"),
+            "parameter value must be UTF-8: b'a\\xffb'",
+        ),
+    ],
+    ids=[
+        "name-truncated-sequence",
+        "name-invalid-byte",
+        "value-truncated-sequence",
+        "value-of-the-second-pair",
+    ],
+)
+def test_startup_message_with_a_text_that_is_not_utf8_does_not_decode(data, error_text):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.decode_startup(data)
