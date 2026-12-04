@@ -217,6 +217,68 @@ def test_command_complete_with_invalid_utf8_does_not_decode():
         encoding.decode(data)
 
 
+@pytest.mark.parametrize(
+    ("data", "error_text"),
+    [
+        (
+            bytes.fromhex("43 00000008 61626364"),
+            "command tag has no terminator: b'abcd'",
+        ),
+        (
+            bytes.fromhex("43 00000007 61 00 62"),
+            "command tag has no terminator: b'a\\x00b'",
+        ),
+    ],
+    ids=["no-zero-byte", "zero-byte-but-not-last"],
+)
+def test_command_complete_without_a_string_terminator_does_not_decode(data, error_text):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "error_text"),
+    [
+        (
+            bytes.fromhex("43 00000008 61 00 62 00"),
+            "command tag contains a zero byte: b'a\\x00b\\x00'",
+        ),
+        (
+            bytes.fromhex("43 00000006 00 00"),
+            "command tag contains a zero byte: b'\\x00\\x00'",
+        ),
+    ],
+    ids=["inside", "only-zero-byte"],
+)
+def test_command_complete_with_a_zero_byte_inside_the_text_does_not_decode(
+    data, error_text
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("command_tag", "error_text"),
+    [
+        ("a\x00b", "command tag contains a zero byte: 'a\\x00b'"),
+        ("\x00", "command tag contains a zero byte: '\\x00'"),
+    ],
+    ids=["inside", "only-zero-byte"],
+)
+def test_command_complete_with_a_zero_byte_inside_the_text_does_not_encode(
+    command_tag, error_text
+):
+    encoding = TuskpyEncoding()
+    message = CommandComplete(command_tag=command_tag)
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.encode(message)
+
+
 ID_FIELD = FieldDescription(
     name="id",
     table_oid=16384,
