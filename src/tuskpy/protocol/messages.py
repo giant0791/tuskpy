@@ -131,3 +131,22 @@ class ErrorResponse:
     This should be accurate but terse (typically one line).
     The text can be localized. Use code, not message, to identify the error.
     """
+
+
+@dataclass(frozen=True)
+class StartupMessage:
+    """The message the frontend sends to begin a session."""
+
+    protocol_version: int
+    """The protocol major and minor version numbers."""
+
+    parameters: tuple[tuple[str, str], ...]
+    """The pairs of parameter name and value strings.
+
+    The names are user, database, options, replication, or the name of
+    any run-time parameter.
+
+    .. Important::
+        The backend is responsible to check completeness and meaning of
+        parameters.
+    """

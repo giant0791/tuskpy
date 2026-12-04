@@ -20,6 +20,7 @@ from tuskpy.protocol.messages import (
     Query,
     ReadyForQuery,
     RowDescription,
+    StartupMessage,
     Terminate,
 )
 
@@ -56,6 +57,9 @@ STRING_TERMINATOR = b"\x00"
 
 FIELD_TYPE_SIZE = 1
 """The size of the field type byte before each field in an ErrorResponse."""
+
+PROTOCOL_VERSION_SIZE = 4
+"""The size of the protocol version in a StartupMessage."""
 
 
 Message = (
@@ -291,6 +295,29 @@ def _decode_error(data: bytes, message_end: int) -> ErrorResponse:
     )
 
 
+def _encode_startup_pair(name: str, value: str) -> bytes:
+    """Turn one parameter name and value of a StartupMessage into bytes."""
+    return _encode_text("parameter name", name) + _encode_text("parameter value", value)
+
+
+def _decode_startup_pair(
+    data: bytes, offset: int, message_end: int
+) -> tuple[str, str, int]:
+    """Turn the byte encoded parameter pair in a StartupMessage into its components.
+
+    This function returns the parameter's name, value, and the offset
+    for the next read.
+    """
+    # look up the string terminator
+    name_end = data.index(STRING_TERMINATOR, offset, message_end)
+    name = _decode_text("parameter name", data[offset:name_end])
+    value_start = name_end + len(STRING_TERMINATOR)
+    value_end = data.index(STRING_TERMINATOR, value_start, message_end)
+    value = _decode_text("parameter value", data[value_start:value_end])
+    offset = value_end + len(STRING_TERMINATOR)
+    return name, value, offset
+
+
 class TuskpyEncoding:
     """The tuskpy encoding: turns a protocol message into bytes and back."""
 
@@ -426,3 +453,40 @@ class TuskpyEncoding:
             return _decode_error(data, message_end)
 
         raise WireEncodingError(f"unknown message type: {chr(message_type)!r}")
+
+    def decode_startup(self, data: bytes) -> StartupMessage:
+        """Turn the bytes of the first message of a connection into a message.
+
+        The first message has no type byte (ADR 0005). So the length is also
+        the position of the message end.
+        """
+        (message_end,) = struct.unpack_from("!i", data)
+        offset = LENGTH_FIELD_SIZE
+        (protocol_version,) = struct.unpack_from("!i", data, offset)
+        offset += PROTOCOL_VERSION_SIZE
+
+        # decode the pairs of parameter name and value strings
+        parameters: list[tuple[str, str]] = []
+        while offset < message_end:
+            if data[offset] == STRING_TERMINATOR[0]:
+                break
+            name, value, offset = _decode_startup_pair(data, offset, message_end)
+            parameters.append((name, value))
+
+        return StartupMessage(
+            protocol_version=protocol_version, parameters=tuple(parameters)
+        )
+
+    def encode_startup(self, message: StartupMessage) -> bytes:
+        """Turn the first message of a connection into bytes.
+
+        The first message has no type byte (ADR 0005).
+        """
+        payload = b"".join(
+            _encode_startup_pair(name, value) for name, value in message.parameters
+        )
+        version = struct.pack("!i", message.protocol_version)
+        payload += STRING_TERMINATOR
+        length = LENGTH_FIELD_SIZE + PROTOCOL_VERSION_SIZE + len(payload)
+        header = struct.pack("!i", length)
+        return header + version + payload

@@ -11,6 +11,7 @@ from .messages import (
     Query,
     ReadyForQuery,
     RowDescription,
+    StartupMessage,
     Terminate,
 )
 
@@ -23,6 +24,7 @@ __all__ = [
     "Query",
     "ReadyForQuery",
     "RowDescription",
+    "StartupMessage",
     "Terminate",
     "TuskpyEncoding",
     "WireEncodingError",

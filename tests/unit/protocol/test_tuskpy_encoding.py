@@ -11,6 +11,7 @@ from tuskpy.protocol import (
     Query,
     ReadyForQuery,
     RowDescription,
+    StartupMessage,
     Terminate,
     TuskpyEncoding,
     WireEncodingError,
@@ -886,3 +887,14 @@ def test_error_response_with_a_bad_field_list_reports_the_list_before_a_missing_
 
     with pytest.raises(WireEncodingError, match=re.escape(error_text)):
         encoding.decode(data)
+
+
+def test_startup_message_has_the_postgresql_bytes_and_survives_a_round_trip():
+    encoding = TuskpyEncoding()
+    message = StartupMessage(protocol_version=196608, parameters=(("user", "tusk"),))
+
+    data = encoding.encode_startup(message)
+    decoded = encoding.decode_startup(data)
+
+    assert data == bytes.fromhex("00000013 00030000 7573657200 7475736b00 00")
+    assert decoded == message
