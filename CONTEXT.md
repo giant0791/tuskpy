@@ -40,6 +40,10 @@ _Avoid_: custom protocol, JSON protocol
 The binary **wire encoding** of PostgreSQL protocol v3, which `psql` and `psycopg` use.
 _Avoid_: Postgres format, native protocol
 
+**Startup phase**:
+The first part of a connection, before the **backend** reads typed **protocol messages**. In this phase, the **backend** reads a `StartupMessage`, which has no type byte. The **frontend** and the **backend** both know the phase. The bytes do not tell it.
+_Avoid_: handshake, startup packet
+
 **Wire encoding error**:
 The error when a **wire encoding** cannot turn a **protocol message** into bytes, or cannot turn bytes into a **protocol message**.
 _Avoid_: protocol error, encoding error (when you mean a text codec error)
@@ -66,6 +70,8 @@ _Avoid_: query error, compile error (when you mean any SQL error)
 - All **backends** share the buffer pool, the lock table, the transaction table, and the WAL buffers through **shared memory**. They share no other state.
 - A **frontend** and a **backend** exchange **protocol messages**. One **wire encoding** turns each message into bytes.
 - The **wire encoding** is exchangeable. tuskpy starts with the **tuskpy encoding** and later changes to the **PostgreSQL v3 encoding**. The **protocol messages** do not change.
+- A connection starts with the **startup phase**. The **frontend** sends one `StartupMessage`. After it, all **protocol messages** have a type byte.
+- The **wire encoding** checks the structure of the bytes. The **backend** checks the meaning, for example a missing `user` or an unknown minor protocol version.
 - The **SQL compiler** produces one **syntax tree** for each SQL statement.
 - Name resolution and planning take a **syntax tree** as input. They are not part of the **SQL compiler**.
 
