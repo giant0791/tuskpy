@@ -1090,6 +1090,29 @@ def test_startup_message_with_bytes_after_the_list_terminator_does_not_decode(
 
 
 @pytest.mark.parametrize(
+    ("data", "parameters"),
+    [
+        (
+            bytes.fromhex("00000013 00030000 7573657200 7475736b00 00 58 00000004"),
+            (("user", "tusk"),),
+        ),
+        (
+            bytes.fromhex("00000013 00030000 7573657200 7475736b00 00 00"),
+            (("user", "tusk"),),
+        ),
+        (bytes.fromhex("00000009 00030000 00 787900"), ()),
+    ],
+    ids=["next-message", "zero-byte", "empty-list"],
+)
+def test_startup_message_followed_by_more_bytes_decodes(data, parameters):
+    encoding = TuskpyEncoding()
+
+    decoded = encoding.decode_startup(data)
+
+    assert decoded == StartupMessage(protocol_version=196608, parameters=parameters)
+
+
+@pytest.mark.parametrize(
     ("data", "major_version"),
     [
         (bytes.fromhex("00000008 04d2162e"), 1234),
