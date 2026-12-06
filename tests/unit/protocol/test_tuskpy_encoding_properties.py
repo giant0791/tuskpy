@@ -10,17 +10,21 @@ from tuskpy.protocol import (
     Query,
     ReadyForQuery,
     RowDescription,
+    StartupMessage,
     Terminate,
 )
-from tuskpy.protocol.encoding import Message, TuskpyEncoding
+from tuskpy.protocol.encoding import MAJOR_VERSION_SUPPORTED, Message, TuskpyEncoding
 
 
-def texts_without_a_zero_byte() -> st.SearchStrategy[str]:
+def texts_without_a_zero_byte(min_size: int = 0) -> st.SearchStrategy[str]:
     """Make texts without a zero byte.
 
     The UTF-8 codec stops surrogates, because UTF-8 cannot encode them.
     """
-    return st.text(alphabet=st.characters(codec="utf-8", exclude_characters="\x00"))
+    return st.text(
+        alphabet=st.characters(codec="utf-8", exclude_characters="\x00"),
+        min_size=min_size,
+    )
 
 
 def int16s() -> st.SearchStrategy[int]:
@@ -31,6 +35,12 @@ def int16s() -> st.SearchStrategy[int]:
 def int32s() -> st.SearchStrategy[int]:
     """Make Int32 values, from -2**31 to 2**31 - 1."""
     return st.integers(min_value=-(2**31), max_value=2**31 - 1)
+
+
+def protocol_versions() -> st.SearchStrategy[int]:
+    """Make protocol versions with major version 3 and minor version 0 to 2**16 - 1."""
+    minor_versions = st.integers(min_value=0, max_value=2**16 - 1)
+    return minor_versions.map(lambda minor: (MAJOR_VERSION_SUPPORTED << 16) | minor)
 
 
 def field_descriptions() -> st.SearchStrategy[FieldDescription]:
@@ -44,6 +54,27 @@ def field_descriptions() -> st.SearchStrategy[FieldDescription]:
         type_size=int16s(),
         type_modifier=int32s(),
         format_code=int16s(),
+    )
+
+
+def parameter_pairs() -> st.SearchStrategy[tuple[str, str]]:
+    """Make a pair of parameter name and value for StartupMessage.
+
+    The name is not empty, and the value can be empty.
+    """
+    return st.tuples(texts_without_a_zero_byte(min_size=1), texts_without_a_zero_byte())
+
+
+def startup_messages() -> st.SearchStrategy[StartupMessage]:
+    """Make a startup message.
+
+    - protocol_version with major version 3 and any minor version
+    - parameters: any list of pairs, also an empty list
+    """
+    return st.builds(
+        StartupMessage,
+        protocol_version=protocol_versions(),
+        parameters=st.lists(parameter_pairs()).map(tuple),
     )
 
 
@@ -84,5 +115,15 @@ def test_any_typed_message_survives_a_round_trip(message):
     encoding = TuskpyEncoding()
 
     decoded = encoding.decode(encoding.encode(message))
+
+    assert decoded == message
+
+
+@given(startup_messages())
+@example(StartupMessage(protocol_version=196608, parameters=()))
+def test_any_startup_message_survives_a_round_trip(message):
+    encoding = TuskpyEncoding()
+
+    decoded = encoding.decode_startup(encoding.encode_startup(message))
 
     assert decoded == message
