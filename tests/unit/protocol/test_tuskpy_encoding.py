@@ -1259,3 +1259,21 @@ def test_startup_message_with_a_zero_byte_inside_a_text_does_not_encode(
 
     with pytest.raises(WireEncodingError, match=re.escape(error_text)):
         encoding.encode_startup(message)
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        (("", "tusk"),),
+        (("user", "tusk"), ("", "tusk")),
+    ],
+    ids=["first-pair", "second-pair"],
+)
+def test_startup_message_with_an_empty_parameter_name_does_not_encode(parameters):
+    encoding = TuskpyEncoding()
+    message = StartupMessage(protocol_version=196608, parameters=parameters)
+
+    with pytest.raises(
+        WireEncodingError, match=re.escape("parameter name is empty: ''")
+    ):
+        encoding.encode_startup(message)

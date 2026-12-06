@@ -301,7 +301,13 @@ def _decode_error(data: bytes, message_end: int) -> ErrorResponse:
 
 
 def _encode_startup_pair(name: str, value: str) -> bytes:
-    """Turn one parameter name and value of a StartupMessage into bytes."""
+    """Turn one parameter name and value of a StartupMessage into bytes.
+
+    An empty name is not possible: its zero byte would end the parameter list.
+    """
+    if name == "":
+        raise WireEncodingError(f"parameter name is empty: {name!r}")
+
     return _encode_text("parameter name", name) + _encode_text("parameter value", value)
 
 
