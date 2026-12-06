@@ -110,7 +110,12 @@ def _encode_text(field: str, text: str) -> bytes:
     if STRING_TERMINATOR.decode("utf-8") in text:
         raise WireEncodingError(f"{field} contains a zero byte: {text!r}")
 
-    return text.encode("utf-8") + STRING_TERMINATOR
+    try:
+        text_bytes = text.encode("utf-8")
+    except UnicodeEncodeError as err:
+        raise WireEncodingError(f"{field} must be UTF-8: {text!r}") from err
+
+    return text_bytes + STRING_TERMINATOR
 
 
 def _decode_string_payload(field: str, length: int, data: bytes) -> str:

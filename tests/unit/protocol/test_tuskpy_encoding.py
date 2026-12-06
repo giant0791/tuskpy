@@ -190,6 +190,16 @@ def test_query_with_a_zero_byte_inside_the_text_does_not_encode(query_string):
         encoding.encode(message)
 
 
+def test_query_with_a_surrogate_in_the_text_does_not_encode():
+    encoding = TuskpyEncoding()
+    message = Query(query_string="\ud800")
+
+    with pytest.raises(
+        WireEncodingError, match=re.escape("query string must be UTF-8: '\\ud800'")
+    ):
+        encoding.encode(message)
+
+
 @pytest.mark.parametrize(
     ("command_tag", "expected_hex"),
     [
