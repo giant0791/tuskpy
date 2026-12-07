@@ -179,6 +179,36 @@ def typed_messages() -> st.SearchStrategy[Message]:
         )
     )
 )
+@example(
+    RowDescription(
+        fields=(
+            FieldDescription(
+                name="id",
+                table_oid=16384,
+                column_attribute_number=1,
+                type_oid=MAX_INT32,
+                type_size=4,
+                type_modifier=-1,
+                format_code=0,
+            ),
+        )
+    )
+)
+@example(
+    RowDescription(
+        fields=(
+            FieldDescription(
+                name="id",
+                table_oid=16384,
+                column_attribute_number=1,
+                type_oid=MIN_INT32,
+                type_size=4,
+                type_modifier=-1,
+                format_code=0,
+            ),
+        )
+    )
+)
 def test_any_typed_message_survives_a_round_trip(message):
     encoding = TuskpyEncoding()
 

@@ -246,6 +246,9 @@ def _encode_field(field: FieldDescription) -> bytes:
             f"{field.column_attribute_number!r}"
         )
 
+    if not MIN_INT32 <= field.type_oid <= MAX_INT32:
+        raise WireEncodingError(f"type oid must be an Int32: {field.type_oid!r}")
+
     fixed_part_bytes = FIELD_DESCRIPTION_FIXED_PART.pack(
         field.table_oid,
         field.column_attribute_number,

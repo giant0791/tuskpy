@@ -485,6 +485,22 @@ def test_column_attribute_number_out_of_the_int16_range_does_not_encode(
 
 
 @pytest.mark.parametrize(
+    ("type_oid", "error_text"),
+    [
+        (2**31, "type oid must be an Int32: 2147483648"),
+        (-(2**31) - 1, "type oid must be an Int32: -2147483649"),
+    ],
+    ids=["above", "below"],
+)
+def test_type_oid_out_of_the_int32_range_does_not_encode(type_oid, error_text):
+    encoding = TuskpyEncoding()
+    message = RowDescription(fields=(replace(ID_FIELD, type_oid=type_oid),))
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.encode(message)
+
+
+@pytest.mark.parametrize(
     ("values", "expected_hex"),
     [
         ((), "44 00000006 0000"),
