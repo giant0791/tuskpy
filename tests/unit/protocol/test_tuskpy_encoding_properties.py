@@ -125,11 +125,11 @@ def typed_messages() -> st.SearchStrategy[Message]:
             FieldDescription(
                 name="id",
                 table_oid=MAX_INT32,
-                column_attribute_number=1,
-                type_oid=23,
-                type_size=4,
-                type_modifier=-1,
-                format_code=0,
+                column_attribute_number=MAX_INT16,
+                type_oid=MAX_INT32,
+                type_size=MAX_INT16,
+                type_modifier=MAX_INT32,
+                format_code=MAX_INT16,
             ),
         )
     )
@@ -140,71 +140,11 @@ def typed_messages() -> st.SearchStrategy[Message]:
             FieldDescription(
                 name="id",
                 table_oid=MIN_INT32,
-                column_attribute_number=1,
-                type_oid=23,
-                type_size=4,
-                type_modifier=-1,
-                format_code=0,
-            ),
-        )
-    )
-)
-@example(
-    RowDescription(
-        fields=(
-            FieldDescription(
-                name="id",
-                table_oid=16384,
-                column_attribute_number=MAX_INT16,
-                type_oid=23,
-                type_size=4,
-                type_modifier=-1,
-                format_code=0,
-            ),
-        )
-    )
-)
-@example(
-    RowDescription(
-        fields=(
-            FieldDescription(
-                name="id",
-                table_oid=16384,
                 column_attribute_number=MIN_INT16,
-                type_oid=23,
-                type_size=4,
-                type_modifier=-1,
-                format_code=0,
-            ),
-        )
-    )
-)
-@example(
-    RowDescription(
-        fields=(
-            FieldDescription(
-                name="id",
-                table_oid=16384,
-                column_attribute_number=1,
-                type_oid=MAX_INT32,
-                type_size=4,
-                type_modifier=-1,
-                format_code=0,
-            ),
-        )
-    )
-)
-@example(
-    RowDescription(
-        fields=(
-            FieldDescription(
-                name="id",
-                table_oid=16384,
-                column_attribute_number=1,
                 type_oid=MIN_INT32,
-                type_size=4,
-                type_modifier=-1,
-                format_code=0,
+                type_size=MIN_INT16,
+                type_modifier=MIN_INT32,
+                format_code=MIN_INT16,
             ),
         )
     )
