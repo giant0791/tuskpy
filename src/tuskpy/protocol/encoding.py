@@ -327,7 +327,7 @@ def _decode_error(data: bytes, message_end: int) -> ErrorResponse:
         )
 
     list_end = offset + len(STRING_TERMINATOR)
-    if list_end < message_end:
+    if list_end != message_end:
         raise WireEncodingError(
             f"field list ends before the message end: {data[list_end:message_end]!r}"
         )
@@ -547,7 +547,7 @@ class TuskpyEncoding:
             raise WireEncodingError(f"parameter list has no terminator: {list_bytes!r}")
 
         list_end = offset + len(STRING_TERMINATOR)
-        if list_end < message_end:
+        if list_end != message_end:
             extra_bytes = data[list_end:message_end]
             raise WireEncodingError(
                 f"parameter list ends before the message end: {extra_bytes!r}"
