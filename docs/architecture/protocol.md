@@ -83,3 +83,25 @@ Example: `Query("SELECT 1")`, 14 bytes.
 Query(query_string='SELECT 1')
 
 ```
+
+### Terminate
+
+The **frontend** sends `Terminate` to close the connection. Type byte `X`.
+
+Example: `Terminate()`, 5 bytes.
+
+| Position | Size | Bytes (hex) | Content |
+|---|---|---|---|
+| 0 | 1 | `58` | Type byte `X`. |
+| 1 | 4 | `00 00 00 04` | Length 4 = 4 (length) + 0 (payload). |
+
+```pycon
+>>> from tuskpy.protocol import Terminate, TuskpyEncoding
+>>> encoding = TuskpyEncoding()
+>>> data = encoding.encode(Terminate())
+>>> data.hex(" ")
+'58 00 00 00 04'
+>>> encoding.decode(data)
+Terminate()
+
+```
