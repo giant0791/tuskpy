@@ -261,6 +261,9 @@ def _encode_field(field: FieldDescription) -> bytes:
         "column attribute number", field.column_attribute_number, WireType.INT16
     )
     _raise_if_out_of_range("type oid", field.type_oid, WireType.INT32)
+    _raise_if_out_of_range("type size", field.type_size, WireType.INT16)
+    _raise_if_out_of_range("type modifier", field.type_modifier, WireType.INT32)
+    _raise_if_out_of_range("format code", field.format_code, WireType.INT16)
 
     fixed_part_bytes = FIELD_DESCRIPTION_FIXED_PART.pack(
         field.table_oid,

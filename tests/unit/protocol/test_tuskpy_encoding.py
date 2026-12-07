@@ -501,6 +501,56 @@ def test_type_oid_out_of_the_int32_range_does_not_encode(type_oid, error_text):
 
 
 @pytest.mark.parametrize(
+    ("type_size", "error_text"),
+    [
+        (2**15, "type size must be an Int16: 32768"),
+        (-(2**15) - 1, "type size must be an Int16: -32769"),
+    ],
+    ids=["above", "below"],
+)
+def test_type_size_out_of_the_int16_range_does_not_encode(type_size, error_text):
+    encoding = TuskpyEncoding()
+    message = RowDescription(fields=(replace(ID_FIELD, type_size=type_size),))
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.encode(message)
+
+
+@pytest.mark.parametrize(
+    ("type_modifier", "error_text"),
+    [
+        (2**31, "type modifier must be an Int32: 2147483648"),
+        (-(2**31) - 1, "type modifier must be an Int32: -2147483649"),
+    ],
+    ids=["above", "below"],
+)
+def test_type_modifier_out_of_the_int32_range_does_not_encode(
+    type_modifier, error_text
+):
+    encoding = TuskpyEncoding()
+    message = RowDescription(fields=(replace(ID_FIELD, type_modifier=type_modifier),))
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.encode(message)
+
+
+@pytest.mark.parametrize(
+    ("format_code", "error_text"),
+    [
+        (2**15, "format code must be an Int16: 32768"),
+        (-(2**15) - 1, "format code must be an Int16: -32769"),
+    ],
+    ids=["above", "below"],
+)
+def test_format_code_out_of_the_int16_range_does_not_encode(format_code, error_text):
+    encoding = TuskpyEncoding()
+    message = RowDescription(fields=(replace(ID_FIELD, format_code=format_code),))
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.encode(message)
+
+
+@pytest.mark.parametrize(
     ("values", "expected_hex"),
     [
         ((), "44 00000006 0000"),
