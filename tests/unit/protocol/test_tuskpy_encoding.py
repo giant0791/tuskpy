@@ -422,6 +422,16 @@ def test_row_description_with_a_negative_field_count_does_not_decode(data, field
         encoding.decode(data)
 
 
+def test_row_description_with_a_field_count_out_of_the_int16_range_does_not_encode():
+    encoding = TuskpyEncoding()
+    message = RowDescription(fields=(ID_FIELD,) * 2**15)
+
+    with pytest.raises(
+        WireEncodingError, match=re.escape("field count must be an Int16: 32768")
+    ):
+        encoding.encode(message)
+
+
 @pytest.mark.parametrize(
     ("fields", "error_text"),
     [
@@ -674,6 +684,16 @@ def test_data_row_with_a_negative_column_count_does_not_decode(data, column_coun
         WireEncodingError, match=f"column count is negative: {column_count}"
     ):
         encoding.decode(data)
+
+
+def test_data_row_with_a_column_count_out_of_the_int16_range_does_not_encode():
+    encoding = TuskpyEncoding()
+    message = DataRow(values=(None,) * 2**15)
+
+    with pytest.raises(
+        WireEncodingError, match=re.escape("column count must be an Int16: 32768")
+    ):
+        encoding.encode(message)
 
 
 @pytest.mark.parametrize(

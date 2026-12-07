@@ -393,6 +393,7 @@ class TuskpyEncoding:
             case DataRow():
                 message_type = MessageType.DATA_ROW
                 column_count = len(message.values)
+                _raise_if_out_of_range("column count", column_count, WireType.INT16)
                 payload = struct.pack("!h", column_count)
                 payload += b"".join(_encode_value(value) for value in message.values)
 
@@ -420,6 +421,7 @@ class TuskpyEncoding:
             case RowDescription():
                 message_type = MessageType.ROW_DESCRIPTION
                 field_count = len(message.fields)
+                _raise_if_out_of_range("field count", field_count, WireType.INT16)
                 payload = struct.pack("!h", field_count)
                 payload += b"".join(_encode_field(field) for field in message.fields)
 
