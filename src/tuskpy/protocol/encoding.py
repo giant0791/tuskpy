@@ -31,7 +31,7 @@ LENGTH_FIELD_SIZE = 4
 """The size of the length field. The length field counts itself."""
 
 HEADER_SIZE = TYPE_BYTE_SIZE + LENGTH_FIELD_SIZE
-"""The size of the header: the type byte, then the length field."""
+"""The size of the header (the type byte, then the length field)."""
 
 FIELD_COUNT_SIZE = 2
 """The size of the field count in a RowDescription message."""
