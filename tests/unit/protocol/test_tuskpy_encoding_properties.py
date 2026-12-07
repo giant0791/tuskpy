@@ -15,7 +15,9 @@ from tuskpy.protocol import (
 )
 from tuskpy.protocol.encoding import (
     MAJOR_VERSION_SUPPORTED,
+    MAX_INT16,
     MAX_INT32,
+    MIN_INT16,
     MIN_INT32,
     Message,
     TuskpyEncoding,
@@ -139,6 +141,36 @@ def typed_messages() -> st.SearchStrategy[Message]:
                 name="id",
                 table_oid=MIN_INT32,
                 column_attribute_number=1,
+                type_oid=23,
+                type_size=4,
+                type_modifier=-1,
+                format_code=0,
+            ),
+        )
+    )
+)
+@example(
+    RowDescription(
+        fields=(
+            FieldDescription(
+                name="id",
+                table_oid=16384,
+                column_attribute_number=MAX_INT16,
+                type_oid=23,
+                type_size=4,
+                type_modifier=-1,
+                format_code=0,
+            ),
+        )
+    )
+)
+@example(
+    RowDescription(
+        fields=(
+            FieldDescription(
+                name="id",
+                table_oid=16384,
+                column_attribute_number=MIN_INT16,
                 type_oid=23,
                 type_size=4,
                 type_modifier=-1,

@@ -465,6 +465,26 @@ def test_row_description_with_a_table_oid_out_of_the_int32_range_does_not_encode
 
 
 @pytest.mark.parametrize(
+    ("column_attribute_number", "error_text"),
+    [
+        (2**15, "column attribute number must be an Int16: 32768"),
+        (-(2**15) - 1, "column attribute number must be an Int16: -32769"),
+    ],
+    ids=["above", "below"],
+)
+def test_column_attribute_number_out_of_the_int16_range_does_not_encode(
+    column_attribute_number, error_text
+):
+    encoding = TuskpyEncoding()
+    message = RowDescription(
+        fields=(replace(ID_FIELD, column_attribute_number=column_attribute_number),)
+    )
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.encode(message)
+
+
+@pytest.mark.parametrize(
     ("values", "expected_hex"),
     [
         ((), "44 00000006 0000"),

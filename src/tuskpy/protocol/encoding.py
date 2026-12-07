@@ -70,6 +70,12 @@ MAX_INT32 = 2**31 - 1
 MIN_INT32 = -(2**31)
 """The minimum Int32 value allowed."""
 
+MAX_INT16 = 2**15 - 1
+"""The maximum Int16 value allowed."""
+
+MIN_INT16 = -(2**15)
+"""The minimum Int16 value allowed."""
+
 
 Message = (
     Terminate
@@ -233,6 +239,12 @@ def _encode_field(field: FieldDescription) -> bytes:
 
     if not MIN_INT32 <= field.table_oid <= MAX_INT32:
         raise WireEncodingError(f"table oid must be an Int32: {field.table_oid!r}")
+
+    if not MIN_INT16 <= field.column_attribute_number <= MAX_INT16:
+        raise WireEncodingError(
+            "column attribute number must be an Int16: "
+            f"{field.column_attribute_number!r}"
+        )
 
     fixed_part_bytes = FIELD_DESCRIPTION_FIXED_PART.pack(
         field.table_oid,
