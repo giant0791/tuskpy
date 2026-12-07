@@ -13,7 +13,12 @@ from tuskpy.protocol import (
     StartupMessage,
     Terminate,
 )
-from tuskpy.protocol.encoding import MAJOR_VERSION_SUPPORTED, Message, TuskpyEncoding
+from tuskpy.protocol.encoding import (
+    MAJOR_VERSION_SUPPORTED,
+    MAX_INT32,
+    Message,
+    TuskpyEncoding,
+)
 
 
 def texts_without_a_zero_byte(min_size: int = 0) -> st.SearchStrategy[str]:
@@ -111,6 +116,21 @@ def typed_messages() -> st.SearchStrategy[Message]:
 @given(typed_messages())
 @example(RowDescription(fields=()))
 @example(DataRow(values=()))
+@example(
+    RowDescription(
+        fields=(
+            FieldDescription(
+                name="id",
+                table_oid=MAX_INT32,
+                column_attribute_number=1,
+                type_oid=23,
+                type_size=4,
+                type_modifier=-1,
+                format_code=0,
+            ),
+        )
+    )
+)
 def test_any_typed_message_survives_a_round_trip(message):
     encoding = TuskpyEncoding()
 

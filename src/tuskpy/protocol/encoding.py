@@ -64,6 +64,9 @@ PROTOCOL_VERSION_SIZE = 4
 MAJOR_VERSION_SUPPORTED = 3
 """The protocol major version supported."""
 
+MAX_INT32 = 2**31 - 1
+"""The maximum Int32 value allowed."""
+
 
 Message = (
     Terminate
@@ -224,6 +227,10 @@ def _decode_value(
 def _encode_field(field: FieldDescription) -> bytes:
     """Turn a field description into bytes."""
     name_bytes = _encode_text("field name", field.name)
+
+    if field.table_oid > MAX_INT32:
+        raise WireEncodingError(f"table oid must be an Int32: {field.table_oid!r}")
+
     fixed_part_bytes = FIELD_DESCRIPTION_FIXED_PART.pack(
         field.table_oid,
         field.column_attribute_number,

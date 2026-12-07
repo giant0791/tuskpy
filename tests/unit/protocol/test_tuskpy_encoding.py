@@ -446,6 +446,17 @@ def test_row_description_with_a_zero_byte_inside_a_field_name_does_not_encode(
         encoding.encode(message)
 
 
+def test_row_description_with_a_table_oid_out_of_the_int32_range_does_not_encode():
+    encoding = TuskpyEncoding()
+    message = RowDescription(fields=(replace(ID_FIELD, table_oid=2**31),))
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape("table oid must be an Int32: 2147483648"),
+    ):
+        encoding.encode(message)
+
+
 @pytest.mark.parametrize(
     ("values", "expected_hex"),
     [
