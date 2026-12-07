@@ -560,6 +560,9 @@ class TuskpyEncoding:
 
         The first message has no type byte (ADR 0005).
         """
+        _raise_if_out_of_range(
+            "protocol version", message.protocol_version, WireType.INT32
+        )
         payload = b"".join(
             _encode_startup_pair(name, value) for name, value in message.parameters
         )

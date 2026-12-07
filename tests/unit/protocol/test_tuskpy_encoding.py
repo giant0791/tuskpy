@@ -1391,3 +1391,21 @@ def test_startup_message_with_an_empty_parameter_name_does_not_encode(parameters
         WireEncodingError, match=re.escape("parameter name is empty: ''")
     ):
         encoding.encode_startup(message)
+
+
+@pytest.mark.parametrize(
+    ("protocol_version", "error_text"),
+    [
+        (2**31, "protocol version must be an Int32: 2147483648"),
+        (-(2**31) - 1, "protocol version must be an Int32: -2147483649"),
+    ],
+    ids=["above", "below"],
+)
+def test_startup_message_with_a_protocol_version_out_of_the_int32_range_does_not_encode(
+    protocol_version, error_text
+):
+    encoding = TuskpyEncoding()
+    message = StartupMessage(protocol_version=protocol_version, parameters=())
+
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.encode_startup(message)
