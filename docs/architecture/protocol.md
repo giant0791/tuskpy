@@ -1,0 +1,85 @@
+# Wire protocol: the tuskpy encoding
+
+The **tuskpy encoding** turns a **protocol message** into bytes and back. It writes the bytes of the **PostgreSQL v3 encoding**, for the subset of protocol messages that tuskpy has. It is not a dialect: see [ADR 0006](../adr/0006-tuskpy-encoding-is-a-subset-of-postgresql-v3.md). The reference for all bytes is the PostgreSQL documentation, [Message Formats](https://www.postgresql.org/docs/current/protocol-message-formats.html).
+
+This page gives the layout of each message that tuskpy has, with a real example. Each example is a doctest: `pytest` runs it, so the page and the code cannot drift apart.
+
+## Common parts
+
+### The frame
+
+Each message, except `StartupMessage`, starts with a header of 5 bytes:
+
+| Position | Size | Content |
+|---|---|---|
+| 0 | 1 | Type byte. One ASCII character, for example `Q` (`0x51`) for `Query`. |
+| 1 | 4 | Length, Int32. It counts itself and the payload. It does not count the type byte. |
+| 5 | length − 4 | Payload. The layout depends on the type byte. |
+
+So a message has `1 + length` bytes. A message with no payload (`Terminate`) has the length 4.
+
+### The startup phase
+
+`StartupMessage` has no type byte. Its header is the Int32 length only, which counts itself. The **frontend** and the **backend** both know the **startup phase**, so `encode_startup` and `decode_startup` handle this message, not `encode` and `decode`. See [ADR 0005](../adr/0005-startup-phase-has-its-own-entry-points.md).
+
+### Data types
+
+| Type | Size | Encoding |
+|---|---|---|
+| Byte1 | 1 | One ASCII character. |
+| Int16 | 2 | Signed, big-endian. Range −32768 to 32767. |
+| Int32 | 4 | Signed, big-endian. Range −2147483648 to 2147483647. |
+| String | text + 1 | UTF-8, then one zero byte (`0x00`). The text cannot contain a zero byte. |
+
+### Structure and meaning
+
+The **wire encoding** checks the structure of the bytes. The **backend** checks the meaning. For example, `decode_startup` accepts a `StartupMessage` with no `user`, and the backend rejects it. See [ADR 0005](../adr/0005-startup-phase-has-its-own-entry-points.md).
+
+### What `encode` rejects
+
+`encode` and `encode_startup` reject a message that the wire encoding cannot write. They raise a `WireEncodingError`, never a Python error such as `struct.error` or `UnicodeEncodeError`.
+
+| Case | Messages | Example error text |
+|---|---|---|
+| A text contains a zero byte | each message with a String | `query string contains a zero byte: 'SELECT\x001'` |
+| A text is not UTF-8 (a surrogate) | each message with a String | `query string must be UTF-8: '\ud800'` |
+| A parameter name is empty | `StartupMessage` | `parameter name is empty: ''` |
+| The transaction status is not exactly 1 ASCII byte | `ReadyForQuery` | `transaction status must be 1 byte: 'IT'` |
+| An integer is out of the Int16 or Int32 range | `RowDescription` (each field) | `format code must be an Int16: 32768` |
+| A count is out of the Int16 range | `DataRow`, `RowDescription` | `column count must be an Int16: 32768` |
+| The protocol version is out of the Int32 range | `StartupMessage` | `protocol version must be an Int32: 2147483648` |
+
+```pycon
+>>> from tuskpy.protocol import Query, TuskpyEncoding
+>>> TuskpyEncoding().encode(Query("SELECT\x001"))
+Traceback (most recent call last):
+    ...
+tuskpy.protocol.errors.WireEncodingError: query string contains a zero byte: 'SELECT\x001'
+
+```
+
+## Messages
+
+### Query
+
+The **frontend** sends a `Query` to run one SQL string. Type byte `Q`.
+
+Example: `Query("SELECT 1")`, 14 bytes.
+
+| Position | Size | Bytes (hex) | Content |
+|---|---|---|---|
+| 0 | 1 | `51` | Type byte `Q`. |
+| 1 | 4 | `00 00 00 0d` | Length 13 = 4 (length) + 8 (text) + 1 (zero byte). |
+| 5 | 8 | `53 45 4c 45 43 54 20 31` | Query string `SELECT 1`, UTF-8. |
+| 13 | 1 | `00` | Zero byte. The query string ends. |
+
+```pycon
+>>> from tuskpy.protocol import Query, TuskpyEncoding
+>>> encoding = TuskpyEncoding()
+>>> data = encoding.encode(Query("SELECT 1"))
+>>> data.hex(" ")
+'51 00 00 00 0d 53 45 4c 45 43 54 20 31 00'
+>>> encoding.decode(data)
+Query(query_string='SELECT 1')
+
+```

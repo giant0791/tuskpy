@@ -65,8 +65,8 @@ all = "error"
 
 [tool.pytest]
 minversion = "9.0"
-testpaths = ["tests"]
-addopts = ["--strict-markers", "--strict-config", "--import-mode=importlib", "-p", "pytester"]
+testpaths = ["tests", "docs/architecture"]
+addopts = ["--doctest-glob=*.md", "--strict-markers", "--strict-config", "--import-mode=importlib", "-p", "pytester"]
 xfail_strict = true
 filterwarnings = ["error"]
 
