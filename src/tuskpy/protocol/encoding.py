@@ -67,6 +67,9 @@ MAJOR_VERSION_SUPPORTED = 3
 MAX_INT32 = 2**31 - 1
 """The maximum Int32 value allowed."""
 
+MIN_INT32 = -(2**31)
+"""The minimum Int32 value allowed."""
+
 
 Message = (
     Terminate
@@ -228,7 +231,7 @@ def _encode_field(field: FieldDescription) -> bytes:
     """Turn a field description into bytes."""
     name_bytes = _encode_text("field name", field.name)
 
-    if field.table_oid > MAX_INT32:
+    if not MIN_INT32 <= field.table_oid <= MAX_INT32:
         raise WireEncodingError(f"table oid must be an Int32: {field.table_oid!r}")
 
     fixed_part_bytes = FIELD_DESCRIPTION_FIXED_PART.pack(

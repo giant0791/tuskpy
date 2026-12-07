@@ -446,14 +446,21 @@ def test_row_description_with_a_zero_byte_inside_a_field_name_does_not_encode(
         encoding.encode(message)
 
 
-def test_row_description_with_a_table_oid_out_of_the_int32_range_does_not_encode():
+@pytest.mark.parametrize(
+    ("table_oid", "error_text"),
+    [
+        (2**31, "table oid must be an Int32: 2147483648"),
+        (-(2**31) - 1, "table oid must be an Int32: -2147483649"),
+    ],
+    ids=["above", "below"],
+)
+def test_row_description_with_a_table_oid_out_of_the_int32_range_does_not_encode(
+    table_oid, error_text
+):
     encoding = TuskpyEncoding()
-    message = RowDescription(fields=(replace(ID_FIELD, table_oid=2**31),))
+    message = RowDescription(fields=(replace(ID_FIELD, table_oid=table_oid),))
 
-    with pytest.raises(
-        WireEncodingError,
-        match=re.escape("table oid must be an Int32: 2147483648"),
-    ):
+    with pytest.raises(WireEncodingError, match=re.escape(error_text)):
         encoding.encode(message)
 
 
