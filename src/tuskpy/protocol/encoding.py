@@ -7,7 +7,7 @@ The PostgreSQL type of a field selects the codec, not the meaning of the field:
 """
 
 import struct
-from enum import IntEnum
+from enum import Enum, IntEnum
 from typing import assert_never
 
 from tuskpy.protocol.errors import WireEncodingError
@@ -75,6 +75,19 @@ MAX_INT16 = 2**15 - 1
 
 MIN_INT16 = -(2**15)
 """The minimum Int16 value allowed."""
+
+
+class WireType(Enum):
+    """An integer type of the wire encoding, with its name and its limits."""
+
+    INT16 = ("Int16", MIN_INT16, MAX_INT16)
+    INT32 = ("Int32", MIN_INT32, MAX_INT32)
+
+    def __init__(self, type_name: str, min_value: int, max_value: int) -> None:
+        """Store the type name and the limits of one member."""
+        self.type_name = type_name
+        self.min = min_value
+        self.max = max_value
 
 
 Message = (
@@ -160,6 +173,12 @@ def _find_terminator(
     return terminator_position
 
 
+def _raise_if_out_of_range(field: str, value: int, wire_type: WireType) -> None:
+    """Raise a WireEncodingError if the value is outside the WireType range."""
+    if not wire_type.min <= value <= wire_type.max:
+        raise WireEncodingError(f"{field} must be an {wire_type.type_name}: {value!r}")
+
+
 def _decode_text(field: str, text_bytes: bytes) -> str:
     """Turn the UTF-8 bytes of a text field into text."""
     try:
@@ -237,17 +256,11 @@ def _encode_field(field: FieldDescription) -> bytes:
     """Turn a field description into bytes."""
     name_bytes = _encode_text("field name", field.name)
 
-    if not MIN_INT32 <= field.table_oid <= MAX_INT32:
-        raise WireEncodingError(f"table oid must be an Int32: {field.table_oid!r}")
-
-    if not MIN_INT16 <= field.column_attribute_number <= MAX_INT16:
-        raise WireEncodingError(
-            "column attribute number must be an Int16: "
-            f"{field.column_attribute_number!r}"
-        )
-
-    if not MIN_INT32 <= field.type_oid <= MAX_INT32:
-        raise WireEncodingError(f"type oid must be an Int32: {field.type_oid!r}")
+    _raise_if_out_of_range("table oid", field.table_oid, WireType.INT32)
+    _raise_if_out_of_range(
+        "column attribute number", field.column_attribute_number, WireType.INT16
+    )
+    _raise_if_out_of_range("type oid", field.type_oid, WireType.INT32)
 
     fixed_part_bytes = FIELD_DESCRIPTION_FIXED_PART.pack(
         field.table_oid,
