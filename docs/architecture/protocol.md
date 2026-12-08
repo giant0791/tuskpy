@@ -105,3 +105,26 @@ Example: `Terminate()`, 5 bytes.
 Terminate()
 
 ```
+
+### AuthenticationOk
+
+The **backend** sends `AuthenticationOk` after the `StartupMessage` to tell the **frontend** that authentication is done. Type byte `R`.
+
+Example: `AuthenticationOk()`, 9 bytes.
+
+| Position | Size | Bytes (hex) | Content |
+|---|---|---|---|
+| 0 | 1 | `52` | Type byte `R`. |
+| 1 | 4 | `00 00 00 08` | Length 8 = 4 (length) + 4 (payload). |
+| 5 | 4 | `00 00 00 00` | Authentication code 0, Int32. |
+
+```pycon
+>>> from tuskpy.protocol import AuthenticationOk, TuskpyEncoding
+>>> encoding = TuskpyEncoding()
+>>> data = encoding.encode(AuthenticationOk())
+>>> data.hex(" ")
+'52 00 00 00 08 00 00 00 00'
+>>> encoding.decode(data)
+AuthenticationOk()
+
+```
