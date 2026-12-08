@@ -128,3 +128,32 @@ Example: `AuthenticationOk()`, 9 bytes.
 AuthenticationOk()
 
 ```
+
+### ReadyForQuery
+
+The **backend** sends `ReadyForQuery` whenever it is ready for the next query cycle. It comes once after `AuthenticationOk`, and again at the end of each query cycle, after the last `CommandComplete` or the `ErrorResponse`. Type byte `Z`.
+
+Example: `ReadyForQuery("I")`, 6 bytes.
+
+| Position | Size | Bytes (hex) | Content |
+|---|---|---|---|
+| 0 | 1 | `5a` | Type byte `Z`. |
+| 1 | 4 | `00 00 00 05` | Length 5 = 4 (length) + 1 (payload). |
+| 5 | 1 | `49` | Transaction status `I` (idle). |
+
+The transaction status has one of three values:
+
+- `I`: idle. The **backend** is not in a transaction block.
+- `T`: the **backend** is in a transaction block.
+- `E`: the **backend** is in a failed transaction block. It rejects each query until the block ends.
+
+```pycon
+>>> from tuskpy.protocol import ReadyForQuery, TuskpyEncoding
+>>> encoding = TuskpyEncoding()
+>>> data = encoding.encode(ReadyForQuery("I"))
+>>> data.hex(" ")
+'5a 00 00 00 05 49'
+>>> encoding.decode(data)
+ReadyForQuery(transaction_status='I')
+
+```
