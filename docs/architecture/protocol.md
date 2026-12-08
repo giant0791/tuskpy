@@ -192,3 +192,35 @@ The [PostgreSQL docs](https://www.postgresql.org/docs/current/protocol-message-f
 CommandComplete(command_tag='SELECT 1')
 
 ```
+
+### DataRow
+
+The **backend** sends one `DataRow` for each row of a `SELECT` result, after the `RowDescription` and before the `CommandComplete`. Type byte `D`.
+
+Example: `DataRow((b"1", None))`, 16 bytes. The row has two columns: the value `1` and a NULL.
+
+| Position | Size | Bytes (hex) | Content |
+|---|---|---|---|
+| 0 | 1 | `44` | Type byte `D`. |
+| 1 | 4 | `00 00 00 0f` | Length 15 = 4 (length) + 2 (column count) + 5 (column 1) + 4 (column 2). |
+| 5 | 2 | `00 02` | Column count 2, Int16. |
+| 7 | 4 | `00 00 00 01` | Column 1: value length 1, Int32. |
+| 11 | 1 | `31` | Column 1: the value, 1 byte. `31` is the text `1`. |
+| 12 | 4 | `ff ff ff ff` | Column 2: value length −1, Int32. The value is NULL. |
+
+Each column has a value length and then the value bytes. The value length tells where the value ends, so no zero byte follows the value. A value is bytes, not text, so it can contain a zero byte. The wire encoding does not decode a value: the format of each column is in the `RowDescription`.
+
+The value length −1 means NULL. No value bytes follow it. A value length of 0 is not NULL: it is an empty value. `decode` rejects a value length below −1.
+
+The column count is an Int16, so a `DataRow` has at most 32767 columns (see [What `encode` rejects](#what-encode-rejects)).
+
+```pycon
+>>> from tuskpy.protocol import DataRow, TuskpyEncoding
+>>> encoding = TuskpyEncoding()
+>>> data = encoding.encode(DataRow((b"1", None)))
+>>> data.hex(" ")
+'44 00 00 00 0f 00 02 00 00 00 01 31 ff ff ff ff'
+>>> encoding.decode(data)
+DataRow(values=(b'1', None))
+
+```
