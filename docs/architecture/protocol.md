@@ -157,3 +157,38 @@ The transaction status has one of three values:
 ReadyForQuery(transaction_status='I')
 
 ```
+
+### CommandComplete
+
+The **backend** sends `CommandComplete` after one SQL statement completes with no error. Type byte `C`.
+
+Example: `CommandComplete("SELECT 1")`, 14 bytes.
+
+| Position | Size | Bytes (hex) | Content |
+|---|---|---|---|
+| 0 | 1 | `43` | Type byte `C`. |
+| 1 | 4 | `00 00 00 0d` | Length 13 = 4 (length) + 8 (text) + 1 (zero byte). |
+| 5 | 8 | `53 45 4c 45 43 54 20 31` | Command tag `SELECT 1`, UTF-8. `1` is the row count. |
+| 13 | 1 | `00` | Zero byte. The command tag ends. |
+
+The command tag is text. The **wire encoding** does not check its form. The form depends on the SQL statement:
+
+| SQL statement | Command tag | `rows` is the number of rows that the statement ... |
+|---|---|---|
+| `SELECT` | `SELECT rows` | returns |
+| `INSERT` | `INSERT 0 rows` | inserts |
+| `UPDATE` | `UPDATE rows` | updates |
+| `DELETE` | `DELETE rows` | deletes |
+
+The [PostgreSQL docs](https://www.postgresql.org/docs/current/protocol-message-formats.html) give the full list.
+
+```pycon
+>>> from tuskpy.protocol import CommandComplete, TuskpyEncoding
+>>> encoding = TuskpyEncoding()
+>>> data = encoding.encode(CommandComplete("SELECT 1"))
+>>> data.hex(" ")
+'43 00 00 00 0d 53 45 4c 45 43 54 20 31 00'
+>>> encoding.decode(data)
+CommandComplete(command_tag='SELECT 1')
+
+```
