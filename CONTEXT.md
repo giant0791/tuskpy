@@ -40,6 +40,10 @@ _Avoid_: custom protocol, JSON protocol, tuskpy dialect
 The binary **wire encoding** of PostgreSQL protocol v3, as the PostgreSQL docs define it. `psql` and `psycopg` use it. It is the reference for the **tuskpy encoding**.
 _Avoid_: Postgres format, native protocol
 
+**Stream decoder**:
+The part of the **wire encoding** that takes the bytes of one connection in chunks of any size and gives complete **protocol messages**, in order. It reads only bytes that the caller gives it. It never reads a socket.
+_Avoid_: framer, message reader, parser
+
 **Startup phase**:
 The first part of a connection, before the **backend** reads typed **protocol messages**. In this phase, the **backend** reads a `StartupMessage`, which has no type byte. The **frontend** and the **backend** both know the phase. The bytes do not tell it.
 _Avoid_: handshake, startup packet
@@ -70,6 +74,7 @@ _Avoid_: query error, compile error (when you mean any SQL error)
 - All **backends** share the buffer pool, the lock table, the transaction table, and the WAL buffers through **shared memory**. They share no other state.
 - A **frontend** and a **backend** exchange **protocol messages**. One **wire encoding** turns each message into bytes.
 - The **wire encoding** is a separate layer. The **frontend** and the **backend** use **protocol messages**, never bytes.
+- The **backend** reads bytes from the socket and gives them to a **stream decoder**. The **stream decoder** uses the **wire encoding** to turn the bytes of each message into a **protocol message**.
 - tuskpy has one **wire encoding**, the **tuskpy encoding**. A new **protocol message** goes into the **tuskpy encoding**.
 - A connection starts with the **startup phase**. The **frontend** sends one `StartupMessage`. After it, all **protocol messages** have a type byte.
 - The **wire encoding** checks the structure of the bytes. The **backend** checks the meaning, for example a missing `user` or an unknown minor protocol version.
