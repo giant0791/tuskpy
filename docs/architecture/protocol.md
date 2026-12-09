@@ -272,3 +272,61 @@ The field count is an Int16, so a `RowDescription` has at most 32767 fields. Eac
 RowDescription(fields=(FieldDescription(name='?column?', table_oid=0, column_attribute_number=0, type_oid=23, type_size=4, type_modifier=-1, format_code=0),))
 
 ```
+
+### ErrorResponse
+
+The **backend** sends `ErrorResponse` when it cannot complete a request, for example a SQL statement with a **SQL error**. In a query cycle, `ErrorResponse` comes in place of `CommandComplete`, and `ReadyForQuery` follows it. Type byte `E`.
+
+Example: `ErrorResponse("ERROR", "ERROR", "22012", "division by zero")`, 45 bytes. PostgreSQL sends this error for `SELECT 1/0`.
+
+| Position | Size | Bytes (hex) | Content |
+|---|---|---|---|
+| 0 | 1 | `45` | Type byte `E`. |
+| 1 | 4 | `00 00 00 2c` | Length 44 = 4 (length) + 7 (field `S`) + 7 (field `V`) + 7 (field `C`) + 18 (field `M`) + 1 (zero byte). |
+| 5 | 1 | `53` | Field type `S`, Byte1. The localized severity follows. |
+| 6 | 5 | `45 52 52 4f 52` | Text `ERROR`, UTF-8. |
+| 11 | 1 | `00` | Zero byte. The text ends. |
+| 12 | 1 | `56` | Field type `V`, Byte1. The severity follows. |
+| 13 | 5 | `45 52 52 4f 52` | Text `ERROR`, UTF-8. |
+| 18 | 1 | `00` | Zero byte. The text ends. |
+| 19 | 1 | `43` | Field type `C`, Byte1. The SQLSTATE code follows. |
+| 20 | 5 | `32 32 30 31 32` | Text `22012`, UTF-8. |
+| 25 | 1 | `00` | Zero byte. The text ends. |
+| 26 | 1 | `4d` | Field type `M`, Byte1. The message follows. |
+| 27 | 16 | `64 69 76 69 73 69 6f 6e 20 62 79 20 7a 65 72 6f` | Text `division by zero`, UTF-8. |
+| 43 | 1 | `00` | Zero byte. The text ends. |
+| 44 | 1 | `00` | Zero byte. The field list ends. |
+
+The payload is a list of fields. Each field is a field type (Byte1), then a text (String). One more zero byte ends the list. tuskpy has four field types:
+
+| Field type | Content |
+|---|---|
+| `S` | The severity, for example `ERROR` or `FATAL`. PostgreSQL can translate it. |
+| `V` | The severity, never translated. |
+| `C` | The SQLSTATE code. Use it, not the message, to identify the error. |
+| `M` | The message, in one short line. PostgreSQL can translate it. |
+
+`encode` writes the four fields in the order `S`, `V`, `C`, `M`. The **wire encoding** does not check the form of a text. For example, it does not check that a SQLSTATE code has 5 characters.
+
+`decode` accepts the fields in any order. In tuskpy, the four fields are necessary: `decode` rejects an `ErrorResponse` that has no `S`, `V`, `C`, or `M` field.
+
+`decode` skips each field with an unknown field type. The [PostgreSQL docs](https://www.postgresql.org/docs/current/protocol-error-fields.html) require this, because PostgreSQL can add new field types. For example, PostgreSQL also sends the field `R` (the name of the C function that found the error). tuskpy does not have `R`, so `decode` skips it.
+
+The second part of the doctest shows this. It takes the four fields of the example (positions 5 to 43). It adds the unknown field `R` with the text `int4div`, then the zero byte that ends the list. `decode` gives the same `ErrorResponse` as for the example.
+
+```pycon
+>>> from tuskpy.protocol import ErrorResponse, TuskpyEncoding
+>>> encoding = TuskpyEncoding()
+>>> data = encoding.encode(ErrorResponse("ERROR", "ERROR", "22012", "division by zero"))
+>>> data.hex(" ")
+'45 00 00 00 2c 53 45 52 52 4f 52 00 56 45 52 52 4f 52 00 43 32 32 30 31 32 00 4d 64 69 76 69 73 69 6f 6e 20 62 79 20 7a 65 72 6f 00 00'
+>>> encoding.decode(data)
+ErrorResponse(localized_severity='ERROR', severity='ERROR', code='22012', message='division by zero')
+>>> known_fields = data[5:44]
+>>> unknown_field = b"R" + b"int4div\x00"
+>>> payload = known_fields + unknown_field + b"\x00"
+>>> data = b"E" + (4 + len(payload)).to_bytes(4, "big") + payload
+>>> encoding.decode(data)
+ErrorResponse(localized_severity='ERROR', severity='ERROR', code='22012', message='division by zero')
+
+```
