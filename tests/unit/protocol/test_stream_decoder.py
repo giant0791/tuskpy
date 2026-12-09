@@ -1,6 +1,6 @@
 import pytest
 
-from tuskpy.protocol import Query, StartupMessage, StreamDecoder
+from tuskpy.protocol import Query, StartupMessage, StreamDecoder, WireEncodingError
 
 STARTUP_MESSAGE = StartupMessage(196608, (("user", "alice"),))
 STARTUP_MESSAGE_BYTES = bytes.fromhex(
@@ -92,3 +92,19 @@ def test_stream_decoder_gives_a_split_typed_message_only_when_it_is_complete(
 
     assert messages_before == [STARTUP_MESSAGE]
     assert messages_after == [QUERY]
+
+
+def test_stream_decoder_gives_the_messages_before_a_length_below_4_then_an_error():
+    decoder = StreamDecoder()
+    bad_message_bytes = bytes.fromhex(
+        "51"  # type: 'Q'
+        " 00 00 00 03"  # length: 3, below the size of the length field
+    )
+    decoder.feed(STARTUP_MESSAGE_BYTES + bad_message_bytes)
+    messages = decoder.get_messages()
+
+    first_message = next(messages)
+
+    assert first_message == STARTUP_MESSAGE
+    with pytest.raises(WireEncodingError, match=r"^message length is below 4: 3$"):
+        next(messages)

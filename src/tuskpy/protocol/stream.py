@@ -3,7 +3,13 @@
 import struct
 from collections.abc import Iterator
 
-from tuskpy.protocol.encoding import TYPE_BYTE_SIZE, Message, TuskpyEncoding
+from tuskpy.protocol.encoding import (
+    LENGTH_FIELD_SIZE,
+    TYPE_BYTE_SIZE,
+    Message,
+    TuskpyEncoding,
+)
+from tuskpy.protocol.errors import WireEncodingError
 from tuskpy.protocol.messages import StartupMessage
 
 
@@ -82,6 +88,11 @@ class StreamDecoder:
                 return
 
             _, length = struct.unpack_from("!Bi", self._buffer, message_start)
+            if length < LENGTH_FIELD_SIZE:
+                raise WireEncodingError(
+                    f"message length is below {LENGTH_FIELD_SIZE}: {length}"
+                )
+
             message_size = TYPE_BYTE_SIZE + length
             message_end = message_start + message_size
             if message_end > buffer_size:
