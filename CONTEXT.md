@@ -33,12 +33,20 @@ The rule that turns a **protocol message** into bytes on the socket and back.
 _Avoid_: wire protocol (when you mean only the byte format), serialization format
 
 **tuskpy encoding**:
-The first **wire encoding**, which tuskpy designs itself, for learning.
-_Avoid_: custom protocol, JSON protocol
+The **wire encoding** of tuskpy. It is the tuskpy implementation of the **PostgreSQL v3 encoding**, for the subset of **protocol messages** that tuskpy has. It is not a dialect.
+_Avoid_: custom protocol, JSON protocol, tuskpy dialect
 
 **PostgreSQL v3 encoding**:
-The binary **wire encoding** of PostgreSQL protocol v3, which `psql` and `psycopg` use.
+The binary **wire encoding** of PostgreSQL protocol v3, as the PostgreSQL docs define it. `psql` and `psycopg` use it. It is the reference for the **tuskpy encoding**.
 _Avoid_: Postgres format, native protocol
+
+**Startup phase**:
+The first part of a connection, before the **backend** reads typed **protocol messages**. In this phase, the **backend** reads a `StartupMessage`, which has no type byte. The **frontend** and the **backend** both know the phase. The bytes do not tell it.
+_Avoid_: handshake, startup packet
+
+**Wire encoding error**:
+The error when a **wire encoding** cannot turn a **protocol message** into bytes, or cannot turn bytes into a **protocol message**.
+_Avoid_: protocol error, encoding error (when you mean a text codec error)
 
 ### SQL processing
 
@@ -50,6 +58,10 @@ _Avoid_: SQL front end, query compiler
 The tree that the **SQL compiler** produces from one SQL statement, before name resolution.
 _Avoid_: parse tree, AST (when you mean the resolved form)
 
+**SQL error**:
+The error when the server cannot run one SQL statement. It has a SQLSTATE code and a message. The **backend** sends it to the **frontend** as an `ErrorResponse`.
+_Avoid_: query error, compile error (when you mean any SQL error)
+
 ## Relationships
 
 - A **frontend** opens one connection to the **postmaster**.
@@ -57,7 +69,10 @@ _Avoid_: parse tree, AST (when you mean the resolved form)
 - One **backend** serves exactly one connection.
 - All **backends** share the buffer pool, the lock table, the transaction table, and the WAL buffers through **shared memory**. They share no other state.
 - A **frontend** and a **backend** exchange **protocol messages**. One **wire encoding** turns each message into bytes.
-- The **wire encoding** is exchangeable. tuskpy starts with the **tuskpy encoding** and later changes to the **PostgreSQL v3 encoding**. The **protocol messages** do not change.
+- The **wire encoding** is a separate layer. The **frontend** and the **backend** use **protocol messages**, never bytes.
+- tuskpy has one **wire encoding**, the **tuskpy encoding**. A new **protocol message** goes into the **tuskpy encoding**.
+- A connection starts with the **startup phase**. The **frontend** sends one `StartupMessage`. After it, all **protocol messages** have a type byte.
+- The **wire encoding** checks the structure of the bytes. The **backend** checks the meaning, for example a missing `user` or an unknown minor protocol version.
 - The **SQL compiler** produces one **syntax tree** for each SQL statement.
 - Name resolution and planning take a **syntax tree** as input. They are not part of the **SQL compiler**.
 
@@ -69,4 +84,5 @@ _Avoid_: parse tree, AST (when you mean the resolved form)
 ## Flagged ambiguities
 
 - "Wire protocol" can mean the message set or the byte format. Resolved: the message set is the **protocol messages**, and the byte format is the **wire encoding**.
+- "tuskpy encoding" and "PostgreSQL v3 encoding" can look like two byte formats. Resolved: they have the same bytes. The **PostgreSQL v3 encoding** is the reference, and the **tuskpy encoding** is the tuskpy implementation of a subset of it (ADR 0006).
 - "SQL compiler" can mean text → syntax tree, text → resolved tree, or text → plan. Resolved: it means text → **syntax tree** only.
