@@ -7,6 +7,11 @@ from tuskpy.protocol.encoding import TYPE_BYTE_SIZE, Message, TuskpyEncoding
 from tuskpy.protocol.messages import StartupMessage
 
 
+def _can_unpack(header_format: str, buffer: bytes, start: int) -> bool:
+    """True if there are enough bytes in the buffer from start to unpack."""
+    return len(buffer) - start >= struct.calcsize(header_format)
+
+
 class StreamDecoder:
     """The part of the wire encoding that turns chunks of bytes into messages.
 
@@ -46,26 +51,43 @@ class StreamDecoder:
         Yields:
             StartupMessage | Message: The next complete protocol message.
         """
-        if self._offset == len(self._buffer):
+        buffer_size = len(self._buffer)
+        if self._offset == buffer_size:
             return
 
         message_start = self._offset
         if self._offset == 0:
             # the buffer is unread, the first message is a startup message
-            (message_size,) = struct.unpack_from("!i", self._buffer, self._offset)
+            if not _can_unpack("!i", self._buffer, message_start):
+                # not enough bytes to unpack the message size
+                return
+
+            (message_size,) = struct.unpack_from("!i", self._buffer, message_start)
             message_end = message_start + message_size
+            if message_end > buffer_size:
+                # the buffer does not contain a complete message: nothing to yield
+                return
+
             message = self._encoding.decode_startup(
                 self._buffer[message_start:message_end]
             )
             self._offset = message_end
             yield message
 
-        while self._offset < len(self._buffer):
+        while self._offset < buffer_size:
             # buffer is not completely read: decode the next message
             message_start = self._offset
+            if not _can_unpack("!Bi", self._buffer, message_start):
+                # not enough bytes to unpack the message header
+                return
+
             _, length = struct.unpack_from("!Bi", self._buffer, message_start)
             message_size = TYPE_BYTE_SIZE + length
             message_end = message_start + message_size
+            if message_end > buffer_size:
+                # the buffer does not contain a complete message: nothing to yield
+                return
+
             message = self._encoding.decode(self._buffer[message_start:message_end])
             self._offset = message_end
             yield message

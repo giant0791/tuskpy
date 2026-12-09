@@ -1,3 +1,5 @@
+import pytest
+
 from tuskpy.protocol import Query, StartupMessage, StreamDecoder
 
 STARTUP_MESSAGE = StartupMessage(196608, (("user", "alice"),))
@@ -44,3 +46,26 @@ def test_stream_decoder_gives_each_message_from_one_chunk_in_wire_order():
     messages = list(decoder.get_messages())
 
     assert messages == [STARTUP_MESSAGE, QUERY]
+
+
+@pytest.mark.parametrize(
+    "split_position",
+    [
+        pytest.param(2, id="in the length field"),
+        pytest.param(10, id="after the length field"),
+    ],
+)
+def test_stream_decoder_gives_a_split_message_only_when_it_is_complete(
+    split_position: int,
+):
+    decoder = StreamDecoder()
+    first_part = STARTUP_MESSAGE_BYTES[:split_position]
+    second_part = STARTUP_MESSAGE_BYTES[split_position:]
+
+    decoder.feed(first_part)
+    messages_before = list(decoder.get_messages())
+    decoder.feed(second_part)
+    messages_after = list(decoder.get_messages())
+
+    assert messages_before == []
+    assert messages_after == [STARTUP_MESSAGE]
