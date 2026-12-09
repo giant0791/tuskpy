@@ -69,3 +69,26 @@ def test_stream_decoder_gives_a_split_message_only_when_it_is_complete(
 
     assert messages_before == []
     assert messages_after == [STARTUP_MESSAGE]
+
+
+@pytest.mark.parametrize(
+    "split_position",
+    [
+        pytest.param(3, id="in the header"),
+        pytest.param(8, id="after the header"),
+    ],
+)
+def test_stream_decoder_gives_a_split_typed_message_only_when_it_is_complete(
+    split_position: int,
+):
+    decoder = StreamDecoder()
+    first_part = STARTUP_MESSAGE_BYTES + QUERY_BYTES[:split_position]
+    second_part = QUERY_BYTES[split_position:]
+
+    decoder.feed(first_part)
+    messages_before = list(decoder.get_messages())
+    decoder.feed(second_part)
+    messages_after = list(decoder.get_messages())
+
+    assert messages_before == [STARTUP_MESSAGE]
+    assert messages_after == [QUERY]
