@@ -1,5 +1,6 @@
 """The stream decoder: turns chunks of bytes into protocol messages."""
 
+import struct
 from collections.abc import Iterator
 
 from tuskpy.protocol.encoding import Message, TuskpyEncoding
@@ -22,9 +23,13 @@ class StreamDecoder:
     _encoding: TuskpyEncoding
     """The wire encoding that turns the bytes of one message into a message."""
 
+    _offset: int
+    """The position in the buffer where the next read starts."""
+
     def __init__(self) -> None:
         """Make a stream decoder with an empty buffer."""
         self._buffer = b""
+        self._offset = 0
         self._encoding = TuskpyEncoding()
 
     def feed(self, data: bytes) -> None:
@@ -41,4 +46,12 @@ class StreamDecoder:
         Yields:
             StartupMessage | Message: The next complete protocol message.
         """
-        yield self._encoding.decode_startup(self._buffer)
+        if self._offset == len(self._buffer):
+            return
+
+        (message_size,) = struct.unpack_from("!i", self._buffer, self._offset)
+        message_start = self._offset
+        message_end = message_start + message_size
+        message = self._encoding.decode_startup(self._buffer[message_start:message_end])
+        self._offset = message_end
+        yield message
