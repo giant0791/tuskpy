@@ -60,49 +60,60 @@ tuskpy.protocol.errors.WireEncodingError: query string contains a zero byte: 'SE
 
 ## Messages
 
-### Query
+### StartupMessage
 
-The **frontend** sends a `Query` to run one SQL string. Type byte `Q`.
+The **frontend** sends one `StartupMessage` as the first message of a connection, in the **startup phase**. It has no type byte (see [The startup phase](#the-startup-phase)).
 
-Example: `Query("SELECT 1")`, 14 bytes.
-
-| Position | Size | Bytes (hex) | Content |
-|---|---|---|---|
-| 0 | 1 | `51` | Type byte `Q`. |
-| 1 | 4 | `00 00 00 0d` | Length 13 = 4 (length) + 8 (text) + 1 (zero byte). |
-| 5 | 8 | `53 45 4c 45 43 54 20 31` | Query string `SELECT 1`, UTF-8. |
-| 13 | 1 | `00` | Zero byte. The query string ends. |
-
-```pycon
->>> from tuskpy.protocol import Query, TuskpyEncoding
->>> encoding = TuskpyEncoding()
->>> data = encoding.encode(Query("SELECT 1"))
->>> data.hex(" ")
-'51 00 00 00 0d 53 45 4c 45 43 54 20 31 00'
->>> encoding.decode(data)
-Query(query_string='SELECT 1')
-
-```
-
-### Terminate
-
-The **frontend** sends `Terminate` to close the connection. Type byte `X`.
-
-Example: `Terminate()`, 5 bytes.
+Example: `StartupMessage(196608, (("user", "alice"),))`, 20 bytes.
 
 | Position | Size | Bytes (hex) | Content |
 |---|---|---|---|
-| 0 | 1 | `58` | Type byte `X`. |
-| 1 | 4 | `00 00 00 04` | Length 4 = 4 (length) + 0 (payload). |
+| 0 | 4 | `00 00 00 14` | Length 20 = 4 (length) + 4 (protocol version) + 5 (name) + 6 (value) + 1 (zero byte). |
+| 4 | 4 | `00 03 00 00` | Protocol version 196608, Int32. Major version 3 (`00 03`), minor version 0 (`00 00`). |
+| 8 | 4 | `75 73 65 72` | Parameter name `user`, UTF-8. |
+| 12 | 1 | `00` | Zero byte. The name ends. |
+| 13 | 5 | `61 6c 69 63 65` | Parameter value `alice`, UTF-8. |
+| 18 | 1 | `00` | Zero byte. The value ends. |
+| 19 | 1 | `00` | Zero byte. The parameter list ends. |
+
+With no type byte, the message has `length` bytes, not `1 + length` bytes. In the example, the length is 20 and the message has 20 bytes.
+
+The protocol version is one Int32 with two parts:
+
+| Bytes (hex) | Part | Value |
+|---|---|---|
+| `00 03` | Major version, the first 2 bytes. | 3 |
+| `00 00` | Minor version, the last 2 bytes. | 0 |
+
+So `00 03 00 00` = 3 × 65536 + 0 = 196608, version 3.0.
+
+The parameter list is pairs of a name (String) and a value (String). One more zero byte ends the list. A parameter name cannot be empty, because its zero byte ends the list (see [What `encode` rejects](#what-encode-rejects)). PostgreSQL knows the names `user`, `database`, `options`, and `replication`, and the names of run-time parameters.
+
+The **wire encoding** checks the structure, and the **backend** checks the meaning (see [ADR 0005](../adr/0005-startup-phase-has-its-own-entry-points.md)):
+
+| Check | Who checks | Why |
+|---|---|---|
+| The major version is 3 | `decode_startup` | The major version selects the layout of the bytes. |
+| The minor version | The **backend** | PostgreSQL accepts a newer minor version and tells the **frontend** the minor version that it has. |
+| A `user` parameter is present | The **backend** | PostgreSQL reports a missing `user` as a SQLSTATE `28000` error, not as a protocol error. |
+
+Only `decode_startup` checks the major version. `encode_startup` writes each protocol version in the Int32 range. PostgreSQL also sends `SSLRequest` and `CancelRequest` in this frame, with a special code in place of the protocol version. tuskpy does not have these messages, so `decode_startup` rejects them: their major version is 1234.
 
 ```pycon
->>> from tuskpy.protocol import Terminate, TuskpyEncoding
+>>> from tuskpy.protocol import StartupMessage, TuskpyEncoding
 >>> encoding = TuskpyEncoding()
->>> data = encoding.encode(Terminate())
+>>> data = encoding.encode_startup(StartupMessage(196608, (("user", "alice"),)))
 >>> data.hex(" ")
-'58 00 00 00 04'
->>> encoding.decode(data)
-Terminate()
+'00 00 00 14 00 03 00 00 75 73 65 72 00 61 6c 69 63 65 00 00'
+>>> encoding.decode_startup(data)
+StartupMessage(protocol_version=196608, parameters=(('user', 'alice'),))
+>>> data = encoding.encode_startup(StartupMessage(4 * 65536, (("user", "alice"),)))
+>>> data.hex(" ")
+'00 00 00 14 00 04 00 00 75 73 65 72 00 61 6c 69 63 65 00 00'
+>>> encoding.decode_startup(data)
+Traceback (most recent call last):
+    ...
+tuskpy.protocol.errors.WireEncodingError: major protocol version is not 3: 4
 
 ```
 
@@ -158,70 +169,27 @@ ReadyForQuery(transaction_status='I')
 
 ```
 
-### CommandComplete
+### Query
 
-The **backend** sends `CommandComplete` after one SQL statement completes with no error. Type byte `C`.
+The **frontend** sends a `Query` to run one SQL string. Type byte `Q`.
 
-Example: `CommandComplete("SELECT 1")`, 14 bytes.
+Example: `Query("SELECT 1")`, 14 bytes.
 
 | Position | Size | Bytes (hex) | Content |
 |---|---|---|---|
-| 0 | 1 | `43` | Type byte `C`. |
+| 0 | 1 | `51` | Type byte `Q`. |
 | 1 | 4 | `00 00 00 0d` | Length 13 = 4 (length) + 8 (text) + 1 (zero byte). |
-| 5 | 8 | `53 45 4c 45 43 54 20 31` | Command tag `SELECT 1`, UTF-8. `1` is the row count. |
-| 13 | 1 | `00` | Zero byte. The command tag ends. |
-
-The command tag is text. The **wire encoding** does not check its form. The form depends on the SQL statement:
-
-| SQL statement | Command tag | `rows` is the number of rows that the statement ... |
-|---|---|---|
-| `SELECT` | `SELECT rows` | returns |
-| `INSERT` | `INSERT 0 rows` | inserts |
-| `UPDATE` | `UPDATE rows` | updates |
-| `DELETE` | `DELETE rows` | deletes |
-
-The [PostgreSQL docs](https://www.postgresql.org/docs/current/protocol-message-formats.html) give the full list.
+| 5 | 8 | `53 45 4c 45 43 54 20 31` | Query string `SELECT 1`, UTF-8. |
+| 13 | 1 | `00` | Zero byte. The query string ends. |
 
 ```pycon
->>> from tuskpy.protocol import CommandComplete, TuskpyEncoding
+>>> from tuskpy.protocol import Query, TuskpyEncoding
 >>> encoding = TuskpyEncoding()
->>> data = encoding.encode(CommandComplete("SELECT 1"))
+>>> data = encoding.encode(Query("SELECT 1"))
 >>> data.hex(" ")
-'43 00 00 00 0d 53 45 4c 45 43 54 20 31 00'
+'51 00 00 00 0d 53 45 4c 45 43 54 20 31 00'
 >>> encoding.decode(data)
-CommandComplete(command_tag='SELECT 1')
-
-```
-
-### DataRow
-
-The **backend** sends one `DataRow` for each row of a `SELECT` result, after the `RowDescription` and before the `CommandComplete`. Type byte `D`.
-
-Example: `DataRow((b"1", None))`, 16 bytes. The row has two columns: the value `1` and a NULL.
-
-| Position | Size | Bytes (hex) | Content |
-|---|---|---|---|
-| 0 | 1 | `44` | Type byte `D`. |
-| 1 | 4 | `00 00 00 0f` | Length 15 = 4 (length) + 2 (column count) + 5 (column 1) + 4 (column 2). |
-| 5 | 2 | `00 02` | Column count 2, Int16. |
-| 7 | 4 | `00 00 00 01` | Column 1: value length 1, Int32. |
-| 11 | 1 | `31` | Column 1: the value, 1 byte. `31` is the text `1`. |
-| 12 | 4 | `ff ff ff ff` | Column 2: value length −1, Int32. The value is NULL. |
-
-Each column has a value length and then the value bytes. The value length tells where the value ends, so no zero byte follows the value. A value is bytes, not text, so it can contain a zero byte. The wire encoding does not decode a value: the format of each column is in the [`RowDescription`](#rowdescription).
-
-The value length −1 means NULL. No value bytes follow it. A value length of 0 is not NULL: it is an empty value. `decode` rejects a value length below −1.
-
-The column count is an Int16, so a `DataRow` has at most 32767 columns (see [What `encode` rejects](#what-encode-rejects)).
-
-```pycon
->>> from tuskpy.protocol import DataRow, TuskpyEncoding
->>> encoding = TuskpyEncoding()
->>> data = encoding.encode(DataRow((b"1", None)))
->>> data.hex(" ")
-'44 00 00 00 0f 00 02 00 00 00 01 31 ff ff ff ff'
->>> encoding.decode(data)
-DataRow(values=(b'1', None))
+Query(query_string='SELECT 1')
 
 ```
 
@@ -270,6 +238,73 @@ The field count is an Int16, so a `RowDescription` has at most 32767 fields. Eac
 '54 00 00 00 21 00 01 3f 63 6f 6c 75 6d 6e 3f 00 00 00 00 00 00 00 00 00 00 17 00 04 ff ff ff ff 00 00'
 >>> encoding.decode(data)
 RowDescription(fields=(FieldDescription(name='?column?', table_oid=0, column_attribute_number=0, type_oid=23, type_size=4, type_modifier=-1, format_code=0),))
+
+```
+
+### DataRow
+
+The **backend** sends one `DataRow` for each row of a `SELECT` result, after the `RowDescription` and before the `CommandComplete`. Type byte `D`.
+
+Example: `DataRow((b"1", None))`, 16 bytes. The row has two columns: the value `1` and a NULL.
+
+| Position | Size | Bytes (hex) | Content |
+|---|---|---|---|
+| 0 | 1 | `44` | Type byte `D`. |
+| 1 | 4 | `00 00 00 0f` | Length 15 = 4 (length) + 2 (column count) + 5 (column 1) + 4 (column 2). |
+| 5 | 2 | `00 02` | Column count 2, Int16. |
+| 7 | 4 | `00 00 00 01` | Column 1: value length 1, Int32. |
+| 11 | 1 | `31` | Column 1: the value, 1 byte. `31` is the text `1`. |
+| 12 | 4 | `ff ff ff ff` | Column 2: value length −1, Int32. The value is NULL. |
+
+Each column has a value length and then the value bytes. The value length tells where the value ends, so no zero byte follows the value. A value is bytes, not text, so it can contain a zero byte. The wire encoding does not decode a value: the format of each column is in the [`RowDescription`](#rowdescription).
+
+The value length −1 means NULL. No value bytes follow it. A value length of 0 is not NULL: it is an empty value. `decode` rejects a value length below −1.
+
+The column count is an Int16, so a `DataRow` has at most 32767 columns (see [What `encode` rejects](#what-encode-rejects)).
+
+```pycon
+>>> from tuskpy.protocol import DataRow, TuskpyEncoding
+>>> encoding = TuskpyEncoding()
+>>> data = encoding.encode(DataRow((b"1", None)))
+>>> data.hex(" ")
+'44 00 00 00 0f 00 02 00 00 00 01 31 ff ff ff ff'
+>>> encoding.decode(data)
+DataRow(values=(b'1', None))
+
+```
+
+### CommandComplete
+
+The **backend** sends `CommandComplete` after one SQL statement completes with no error. Type byte `C`.
+
+Example: `CommandComplete("SELECT 1")`, 14 bytes.
+
+| Position | Size | Bytes (hex) | Content |
+|---|---|---|---|
+| 0 | 1 | `43` | Type byte `C`. |
+| 1 | 4 | `00 00 00 0d` | Length 13 = 4 (length) + 8 (text) + 1 (zero byte). |
+| 5 | 8 | `53 45 4c 45 43 54 20 31` | Command tag `SELECT 1`, UTF-8. `1` is the row count. |
+| 13 | 1 | `00` | Zero byte. The command tag ends. |
+
+The command tag is text. The **wire encoding** does not check its form. The form depends on the SQL statement:
+
+| SQL statement | Command tag | `rows` is the number of rows that the statement ... |
+|---|---|---|
+| `SELECT` | `SELECT rows` | returns |
+| `INSERT` | `INSERT 0 rows` | inserts |
+| `UPDATE` | `UPDATE rows` | updates |
+| `DELETE` | `DELETE rows` | deletes |
+
+The [PostgreSQL docs](https://www.postgresql.org/docs/current/protocol-message-formats.html) give the full list.
+
+```pycon
+>>> from tuskpy.protocol import CommandComplete, TuskpyEncoding
+>>> encoding = TuskpyEncoding()
+>>> data = encoding.encode(CommandComplete("SELECT 1"))
+>>> data.hex(" ")
+'43 00 00 00 0d 53 45 4c 45 43 54 20 31 00'
+>>> encoding.decode(data)
+CommandComplete(command_tag='SELECT 1')
 
 ```
 
@@ -331,59 +366,24 @@ ErrorResponse(localized_severity='ERROR', severity='ERROR', code='22012', messag
 
 ```
 
-### StartupMessage
+### Terminate
 
-The **frontend** sends one `StartupMessage` as the first message of a connection, in the **startup phase**. It has no type byte (see [The startup phase](#the-startup-phase)).
+The **frontend** sends `Terminate` to close the connection. Type byte `X`.
 
-Example: `StartupMessage(196608, (("user", "alice"),))`, 20 bytes.
+Example: `Terminate()`, 5 bytes.
 
 | Position | Size | Bytes (hex) | Content |
 |---|---|---|---|
-| 0 | 4 | `00 00 00 14` | Length 20 = 4 (length) + 4 (protocol version) + 5 (name) + 6 (value) + 1 (zero byte). |
-| 4 | 4 | `00 03 00 00` | Protocol version 196608, Int32. Major version 3 (`00 03`), minor version 0 (`00 00`). |
-| 8 | 4 | `75 73 65 72` | Parameter name `user`, UTF-8. |
-| 12 | 1 | `00` | Zero byte. The name ends. |
-| 13 | 5 | `61 6c 69 63 65` | Parameter value `alice`, UTF-8. |
-| 18 | 1 | `00` | Zero byte. The value ends. |
-| 19 | 1 | `00` | Zero byte. The parameter list ends. |
-
-With no type byte, the message has `length` bytes, not `1 + length` bytes. In the example, the length is 20 and the message has 20 bytes.
-
-The protocol version is one Int32 with two parts:
-
-| Bytes (hex) | Part | Value |
-|---|---|---|
-| `00 03` | Major version, the first 2 bytes. | 3 |
-| `00 00` | Minor version, the last 2 bytes. | 0 |
-
-So `00 03 00 00` = 3 × 65536 + 0 = 196608, version 3.0.
-
-The parameter list is pairs of a name (String) and a value (String). One more zero byte ends the list. A parameter name cannot be empty, because its zero byte ends the list (see [What `encode` rejects](#what-encode-rejects)). PostgreSQL knows the names `user`, `database`, `options`, and `replication`, and the names of run-time parameters.
-
-The **wire encoding** checks the structure, and the **backend** checks the meaning (see [ADR 0005](../adr/0005-startup-phase-has-its-own-entry-points.md)):
-
-| Check | Who checks | Why |
-|---|---|---|
-| The major version is 3 | `decode_startup` | The major version selects the layout of the bytes. |
-| The minor version | The **backend** | PostgreSQL accepts a newer minor version and tells the **frontend** the minor version that it has. |
-| A `user` parameter is present | The **backend** | PostgreSQL reports a missing `user` as a SQLSTATE `28000` error, not as a protocol error. |
-
-Only `decode_startup` checks the major version. `encode_startup` writes each protocol version in the Int32 range. PostgreSQL also sends `SSLRequest` and `CancelRequest` in this frame, with a special code in place of the protocol version. tuskpy does not have these messages, so `decode_startup` rejects them: their major version is 1234.
+| 0 | 1 | `58` | Type byte `X`. |
+| 1 | 4 | `00 00 00 04` | Length 4 = 4 (length) + 0 (payload). |
 
 ```pycon
->>> from tuskpy.protocol import StartupMessage, TuskpyEncoding
+>>> from tuskpy.protocol import Terminate, TuskpyEncoding
 >>> encoding = TuskpyEncoding()
->>> data = encoding.encode_startup(StartupMessage(196608, (("user", "alice"),)))
+>>> data = encoding.encode(Terminate())
 >>> data.hex(" ")
-'00 00 00 14 00 03 00 00 75 73 65 72 00 61 6c 69 63 65 00 00'
->>> encoding.decode_startup(data)
-StartupMessage(protocol_version=196608, parameters=(('user', 'alice'),))
->>> data = encoding.encode_startup(StartupMessage(4 * 65536, (("user", "alice"),)))
->>> data.hex(" ")
-'00 00 00 14 00 04 00 00 75 73 65 72 00 61 6c 69 63 65 00 00'
->>> encoding.decode_startup(data)
-Traceback (most recent call last):
-    ...
-tuskpy.protocol.errors.WireEncodingError: major protocol version is not 3: 4
+'58 00 00 00 04'
+>>> encoding.decode(data)
+Terminate()
 
 ```
