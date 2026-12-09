@@ -3,7 +3,7 @@
 import struct
 from collections.abc import Iterator
 
-from tuskpy.protocol.encoding import Message, TuskpyEncoding
+from tuskpy.protocol.encoding import TYPE_BYTE_SIZE, Message, TuskpyEncoding
 from tuskpy.protocol.messages import StartupMessage
 
 
@@ -49,9 +49,23 @@ class StreamDecoder:
         if self._offset == len(self._buffer):
             return
 
-        (message_size,) = struct.unpack_from("!i", self._buffer, self._offset)
         message_start = self._offset
-        message_end = message_start + message_size
-        message = self._encoding.decode_startup(self._buffer[message_start:message_end])
-        self._offset = message_end
-        yield message
+        if self._offset == 0:
+            # the buffer is unread, the first message is a startup message
+            (message_size,) = struct.unpack_from("!i", self._buffer, self._offset)
+            message_end = message_start + message_size
+            message = self._encoding.decode_startup(
+                self._buffer[message_start:message_end]
+            )
+            self._offset = message_end
+            yield message
+
+        while self._offset < len(self._buffer):
+            # buffer is not completely read: decode the next message
+            message_start = self._offset
+            _, length = struct.unpack_from("!Bi", self._buffer, message_start)
+            message_size = TYPE_BYTE_SIZE + length
+            message_end = message_start + message_size
+            message = self._encoding.decode(self._buffer[message_start:message_end])
+            self._offset = message_end
+            yield message
