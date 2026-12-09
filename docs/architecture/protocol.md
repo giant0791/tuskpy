@@ -330,3 +330,60 @@ ErrorResponse(localized_severity='ERROR', severity='ERROR', code='22012', messag
 ErrorResponse(localized_severity='ERROR', severity='ERROR', code='22012', message='division by zero')
 
 ```
+
+### StartupMessage
+
+The **frontend** sends one `StartupMessage` as the first message of a connection, in the **startup phase**. It has no type byte (see [The startup phase](#the-startup-phase)).
+
+Example: `StartupMessage(196608, (("user", "alice"),))`, 20 bytes.
+
+| Position | Size | Bytes (hex) | Content |
+|---|---|---|---|
+| 0 | 4 | `00 00 00 14` | Length 20 = 4 (length) + 4 (protocol version) + 5 (name) + 6 (value) + 1 (zero byte). |
+| 4 | 4 | `00 03 00 00` | Protocol version 196608, Int32. Major version 3 (`00 03`), minor version 0 (`00 00`). |
+| 8 | 4 | `75 73 65 72` | Parameter name `user`, UTF-8. |
+| 12 | 1 | `00` | Zero byte. The name ends. |
+| 13 | 5 | `61 6c 69 63 65` | Parameter value `alice`, UTF-8. |
+| 18 | 1 | `00` | Zero byte. The value ends. |
+| 19 | 1 | `00` | Zero byte. The parameter list ends. |
+
+With no type byte, the message has `length` bytes, not `1 + length` bytes. In the example, the length is 20 and the message has 20 bytes.
+
+The protocol version is one Int32 with two parts:
+
+| Bytes (hex) | Part | Value |
+|---|---|---|
+| `00 03` | Major version, the first 2 bytes. | 3 |
+| `00 00` | Minor version, the last 2 bytes. | 0 |
+
+So `00 03 00 00` = 3 × 65536 + 0 = 196608, version 3.0.
+
+The parameter list is pairs of a name (String) and a value (String). One more zero byte ends the list. A parameter name cannot be empty, because its zero byte ends the list (see [What `encode` rejects](#what-encode-rejects)). PostgreSQL knows the names `user`, `database`, `options`, and `replication`, and the names of run-time parameters.
+
+The **wire encoding** checks the structure, and the **backend** checks the meaning (see [ADR 0005](../adr/0005-startup-phase-has-its-own-entry-points.md)):
+
+| Check | Who checks | Why |
+|---|---|---|
+| The major version is 3 | `decode_startup` | The major version selects the layout of the bytes. |
+| The minor version | The **backend** | PostgreSQL accepts a newer minor version and tells the **frontend** the minor version that it has. |
+| A `user` parameter is present | The **backend** | PostgreSQL reports a missing `user` as a SQLSTATE `28000` error, not as a protocol error. |
+
+Only `decode_startup` checks the major version. `encode_startup` writes each protocol version in the Int32 range. PostgreSQL also sends `SSLRequest` and `CancelRequest` in this frame, with a special code in place of the protocol version. tuskpy does not have these messages, so `decode_startup` rejects them: their major version is 1234.
+
+```pycon
+>>> from tuskpy.protocol import StartupMessage, TuskpyEncoding
+>>> encoding = TuskpyEncoding()
+>>> data = encoding.encode_startup(StartupMessage(196608, (("user", "alice"),)))
+>>> data.hex(" ")
+'00 00 00 14 00 03 00 00 75 73 65 72 00 61 6c 69 63 65 00 00'
+>>> encoding.decode_startup(data)
+StartupMessage(protocol_version=196608, parameters=(('user', 'alice'),))
+>>> data = encoding.encode_startup(StartupMessage(4 * 65536, (("user", "alice"),)))
+>>> data.hex(" ")
+'00 00 00 14 00 04 00 00 75 73 65 72 00 61 6c 69 63 65 00 00'
+>>> encoding.decode_startup(data)
+Traceback (most recent call last):
+    ...
+tuskpy.protocol.errors.WireEncodingError: major protocol version is not 3: 4
+
+```
