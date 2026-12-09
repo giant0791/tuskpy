@@ -1,4 +1,4 @@
-"""tuskpy marshalling and unmarshalling of messages.
+"""The tuskpy encoding: turns protocol messages into PostgreSQL v3 bytes and back.
 
 The PostgreSQL type of a field selects the codec, not the meaning of the field:
 
@@ -377,10 +377,35 @@ def _decode_startup_pair(
 
 
 class TuskpyEncoding:
-    """The tuskpy encoding: turns a protocol message into bytes and back."""
+    """The tuskpy encoding: turns a protocol message into bytes and back.
+
+    The bytes are the PostgreSQL v3 bytes, for the subset of protocol messages
+    that tuskpy has (ADR 0006). The wire encoding checks the structure of the
+    bytes, not the meaning. The byte format page, :doc:`/architecture/protocol`,
+    shows the bytes of each message.
+
+    The StartupMessage has no type byte, so encode_startup and decode_startup
+    handle it. encode and decode handle all other messages (ADR 0005).
+
+    .. versionadded:: 0.1.0
+    """
 
     def encode(self, message: Message) -> bytes:
-        """Turn a protocol message into bytes."""
+        """Turn a typed protocol message into bytes.
+
+        Args:
+            message (Message): The protocol message. It cannot be a StartupMessage.
+
+        Returns:
+            The bytes of the message. They start with the type byte and the
+            length.
+
+        Raises:
+            WireEncodingError: If the wire encoding cannot write the message.
+                For example, a text contains a zero byte or is not UTF-8, a
+                transaction status is not exactly 1 ASCII byte, or a count or
+                a field description integer is out of its Int16 or Int32 range.
+        """
         match message:
             case AuthenticationOk():
                 message_type = MessageType.AUTHENTICATION_OK
@@ -437,7 +462,22 @@ class TuskpyEncoding:
         return header + payload
 
     def decode(self, data: bytes) -> Message:
-        """Turn bytes into a protocol message."""
+        """Turn the bytes of one typed protocol message into a protocol message.
+
+        Args:
+            data (bytes): The bytes of one complete message, from the type byte on.
+                decode reads only the first 1 + length bytes and ignores
+                the rest.
+
+        Returns:
+            The protocol message. The type byte selects its class.
+
+        Raises:
+            WireEncodingError: If the bytes do not have the structure of a
+                message. For example, the type byte is unknown, a text has no
+                terminator or is not UTF-8, a count does not agree with the
+                data, or an ErrorResponse has no S, V, C, or M field.
+        """
         message_type, length = struct.unpack_from("!Bi", data)
         message_end = TYPE_BYTE_SIZE + length
 
@@ -519,6 +559,20 @@ class TuskpyEncoding:
 
         The first message has no type byte (ADR 0005). So the length is also
         the position of the message end.
+
+        Args:
+            data (bytes): The bytes of one complete StartupMessage, from the
+                length on. decode_startup reads only the first length bytes
+                and ignores the rest.
+
+        Returns:
+            The StartupMessage.
+
+        Raises:
+            WireEncodingError: If the major protocol version is not 3, or if
+                the bytes do not have the structure of a StartupMessage. For
+                example, a parameter name or value has no terminator or is not
+                UTF-8, or the parameter list ends before the message end.
         """
         (message_end,) = struct.unpack_from("!i", data)
         offset = LENGTH_FIELD_SIZE
@@ -560,7 +614,19 @@ class TuskpyEncoding:
     def encode_startup(self, message: StartupMessage) -> bytes:
         """Turn the first message of a connection into bytes.
 
-        The first message has no type byte (ADR 0005).
+        The first message has no type byte (ADR 0005). encode_startup does not
+        check the major protocol version. Only decode_startup checks it.
+
+        Args:
+            message (StartupMessage): The StartupMessage.
+
+        Returns:
+            The bytes of the message. They start with the length.
+
+        Raises:
+            WireEncodingError: If the protocol version is out of the Int32
+                range, a parameter name is empty, or a parameter name or value
+                contains a zero byte or is not UTF-8.
         """
         _raise_if_out_of_range(
             "protocol version", message.protocol_version, WireType.INT32
