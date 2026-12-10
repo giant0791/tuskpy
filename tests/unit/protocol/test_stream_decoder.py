@@ -1,6 +1,12 @@
 import pytest
 
-from tuskpy.protocol import Query, StartupMessage, StreamDecoder, WireEncodingError
+from tuskpy.protocol import (
+    Query,
+    StartupMessage,
+    StreamDecoder,
+    Terminate,
+    WireEncodingError,
+)
 
 STARTUP_MESSAGE = StartupMessage(196608, (("user", "alice"),))
 STARTUP_MESSAGE_BYTES = bytes.fromhex(
@@ -16,6 +22,12 @@ QUERY_BYTES = bytes.fromhex(
     "51"  # type: 'Q'
     " 00 00 00 0d"  # length: 13
     " 53 45 4c 45 43 54 20 31 00"  # "SELECT 1\0"
+)
+
+TERMINATE = Terminate()
+TERMINATE_BYTES = bytes.fromhex(
+    "58"  # type: 'X'
+    " 00 00 00 04"  # length: 4, only the length field, no body
 )
 
 
@@ -92,6 +104,15 @@ def test_stream_decoder_gives_a_split_typed_message_only_when_it_is_complete(
 
     assert messages_before == [STARTUP_MESSAGE]
     assert messages_after == [QUERY]
+
+
+def test_stream_decoder_gives_a_typed_message_with_no_body():
+    decoder = StreamDecoder()
+
+    decoder.feed(STARTUP_MESSAGE_BYTES + TERMINATE_BYTES)
+    messages = list(decoder.get_messages())
+
+    assert messages == [STARTUP_MESSAGE, TERMINATE]
 
 
 def test_stream_decoder_gives_the_messages_before_a_length_below_4_then_an_error():
