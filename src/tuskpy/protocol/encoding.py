@@ -159,6 +159,39 @@ class ErrorFieldType(IntEnum):
         return self.name.lower().replace("_", " ")
 
 
+def unpack_header_from(data: bytes, offset: int = 0) -> tuple[MessageType, int]:
+    """Read and check the header of one typed message.
+
+    The header is the type byte, then the length field. The function checks
+    the type byte before the length field.
+
+    Args:
+        data (bytes): The bytes that contain the header.
+        offset (int): The position of the type byte in ``data``. The default
+            is 0.
+
+    Raises:
+        WireEncodingError: If the type byte is unknown, or if the length
+            field is below 4.
+
+    Returns:
+        tuple[MessageType, int]: The message type and the value of the length
+        field.
+    """
+    type_as_int, length = struct.unpack_from("!Bi", data, offset)
+    if type_as_int not in MessageType:
+        raise WireEncodingError(f"unknown message type: {chr(type_as_int)!r}")
+
+    message_type = MessageType(type_as_int)
+    if length < LENGTH_FIELD_SIZE:
+        raise WireEncodingError(
+            f"{message_type.type_name} message "
+            f"length is below {LENGTH_FIELD_SIZE}: {length}"
+        )
+
+    return message_type, int(length)
+
+
 def _encode_text(field: str, text: str) -> bytes:
     """Turn text into UTF-8 bytes with a terminator."""
     if STRING_TERMINATOR.decode("utf-8") in text:
@@ -509,17 +542,7 @@ class TuskpyEncoding:
                 S, V, C, or M field. decode checks the type byte before the
                 length field.
         """
-        type_as_int, length = struct.unpack_from("!Bi", data)
-        if type_as_int not in MessageType:
-            raise WireEncodingError(f"unknown message type: {chr(type_as_int)!r}")
-
-        message_type = MessageType(type_as_int)
-
-        if length < LENGTH_FIELD_SIZE:
-            raise WireEncodingError(
-                f"{message_type.type_name} message "
-                f"length is below {LENGTH_FIELD_SIZE}: {length}"
-            )
+        message_type, length = unpack_header_from(data)
         message_end = TYPE_BYTE_SIZE + length
 
         if message_type is MessageType.AUTHENTICATION_OK:

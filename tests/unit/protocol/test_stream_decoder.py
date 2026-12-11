@@ -128,7 +128,9 @@ def test_stream_decoder_gives_the_messages_before_a_length_below_4_then_an_error
     first_message = next(messages)
 
     assert first_message == STARTUP_MESSAGE
-    with pytest.raises(WireEncodingError, match=r"^message length is below 4: 3$"):
+    with pytest.raises(
+        WireEncodingError, match=r"^Query message length is below 4: 3$"
+    ):
         next(messages)
 
 
@@ -140,5 +142,7 @@ def test_stream_decoder_gives_the_same_error_again_after_a_length_below_4():
 
     messages = decoder.get_messages()
 
-    with pytest.raises(WireEncodingError, match=r"^message length is below 4: 3$"):
+    with pytest.raises(
+        WireEncodingError, match=r"^Query message length is below 4: 3$"
+    ):
         next(messages)
