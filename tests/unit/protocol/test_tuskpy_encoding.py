@@ -62,13 +62,31 @@ def test_authentication_with_an_unknown_code_does_not_decode(data, error_text):
     [
         (bytes.fromhex("70 00000004"), "unknown message type: 'p'"),
         (bytes.fromhex("00 00000004"), "unknown message type: '\\x00'"),
+        (bytes.fromhex("70 00000003"), "unknown message type: 'p'"),
     ],
-    ids=["password-message", "zero-byte"],
+    ids=["password-message", "zero-byte", "password-message-length-below-4"],
 )
 def test_message_with_an_unknown_type_does_not_decode(data, error_text):
     encoding = TuskpyEncoding()
 
     with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "error_text"),
+    [
+        (bytes.fromhex("51 00000003"), "Query message length is below 4: 3"),
+        (bytes.fromhex("58 00000003"), "Terminate message length is below 4: 3"),
+        (bytes.fromhex("58 ffffffff"), "Terminate message length is below 4: -1"),
+        (bytes.fromhex("52 00000003"), "AuthenticationOk message length is below 4: 3"),
+    ],
+    ids=["query", "terminate", "terminate-negative", "authentication-ok"],
+)
+def test_message_with_a_length_below_4_does_not_decode(data, error_text):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(WireEncodingError, match=f"^{re.escape(error_text)}$"):
         encoding.decode(data)
 
 

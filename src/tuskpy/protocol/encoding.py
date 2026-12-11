@@ -115,6 +115,35 @@ class MessageType(IntEnum):
     DATA_ROW = ord("D")
     ERROR_RESPONSE = ord("E")
 
+    @property
+    def type_name(self) -> str:
+        """The name of the protocol message class for this message type."""
+        if self.name == "AUTHENTICATION_OK":
+            return AuthenticationOk.__name__
+
+        if self.name == "COMMAND_COMPLETE":
+            return CommandComplete.__name__
+
+        if self.name == "DATA_ROW":
+            return DataRow.__name__
+
+        if self.name == "ERROR_RESPONSE":
+            return ErrorResponse.__name__
+
+        if self.name == "QUERY":
+            return Query.__name__
+
+        if self.name == "READY_FOR_QUERY":
+            return ReadyForQuery.__name__
+
+        if self.name == "ROW_DESCRIPTION":
+            return RowDescription.__name__
+
+        if self.name == "TERMINATE":
+            return Terminate.__name__
+
+        assert_never(self.name)
+
 
 class ErrorFieldType(IntEnum):
     """The field type byte of each ErrorResponse field in the tuskpy encoding."""
@@ -474,14 +503,26 @@ class TuskpyEncoding:
 
         Raises:
             WireEncodingError: If the bytes do not have the structure of a
-                message. For example, the type byte is unknown, a text has no
-                terminator or is not UTF-8, a count does not agree with the
-                data, or an ErrorResponse has no S, V, C, or M field.
+                message. For example, the type byte is unknown, the length
+                field is below 4, a text has no terminator or is not UTF-8, a
+                count does not agree with the data, or an ErrorResponse has no
+                S, V, C, or M field. decode checks the type byte before the
+                length field.
         """
-        message_type, length = struct.unpack_from("!Bi", data)
+        type_as_int, length = struct.unpack_from("!Bi", data)
+        if type_as_int not in MessageType:
+            raise WireEncodingError(f"unknown message type: {chr(type_as_int)!r}")
+
+        message_type = MessageType(type_as_int)
+
+        if length < LENGTH_FIELD_SIZE:
+            raise WireEncodingError(
+                f"{message_type.type_name} message "
+                f"length is below {LENGTH_FIELD_SIZE}: {length}"
+            )
         message_end = TYPE_BYTE_SIZE + length
 
-        if message_type == MessageType.AUTHENTICATION_OK:
+        if message_type is MessageType.AUTHENTICATION_OK:
             (code,) = struct.unpack_from("!i", data, HEADER_SIZE)
 
             if code != 0:
@@ -489,10 +530,10 @@ class TuskpyEncoding:
 
             return AuthenticationOk()
 
-        if message_type == MessageType.TERMINATE:
+        if message_type is MessageType.TERMINATE:
             return Terminate()
 
-        if message_type == MessageType.READY_FOR_QUERY:
+        if message_type is MessageType.READY_FOR_QUERY:
             (status_bytes,) = struct.unpack_from("!s", data, HEADER_SIZE)
 
             try:
@@ -504,15 +545,15 @@ class TuskpyEncoding:
 
             return ReadyForQuery(transaction_status=transaction_status)
 
-        if message_type == MessageType.QUERY:
+        if message_type is MessageType.QUERY:
             query_string = _decode_string_payload("query string", length, data)
             return Query(query_string=query_string)
 
-        if message_type == MessageType.COMMAND_COMPLETE:
+        if message_type is MessageType.COMMAND_COMPLETE:
             command_tag = _decode_string_payload("command tag", length, data)
             return CommandComplete(command_tag=command_tag)
 
-        if message_type == MessageType.DATA_ROW:
+        if message_type is MessageType.DATA_ROW:
             (column_count,) = struct.unpack_from("!h", data, HEADER_SIZE)
             if column_count < 0:
                 raise WireEncodingError(f"column count is negative: {column_count}")
@@ -530,7 +571,7 @@ class TuskpyEncoding:
 
             return DataRow(values=tuple(values))
 
-        if message_type == MessageType.ROW_DESCRIPTION:
+        if message_type is MessageType.ROW_DESCRIPTION:
             (field_count,) = struct.unpack_from("!h", data, HEADER_SIZE)
             if field_count < 0:
                 raise WireEncodingError(f"field count is negative: {field_count}")
@@ -549,10 +590,10 @@ class TuskpyEncoding:
 
             return RowDescription(fields=tuple(fields))
 
-        if message_type == MessageType.ERROR_RESPONSE:
+        if message_type is MessageType.ERROR_RESPONSE:
             return _decode_error(data, message_end)
 
-        raise WireEncodingError(f"unknown message type: {chr(message_type)!r}")
+        assert_never(message_type)
 
     def decode_startup(self, data: bytes) -> StartupMessage:
         """Turn the bytes of the first message of a connection into a message.
