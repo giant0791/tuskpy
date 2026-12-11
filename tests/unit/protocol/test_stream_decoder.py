@@ -35,6 +35,16 @@ LENGTH_BELOW_4_BYTES = bytes.fromhex(
     " 00 00 00 03"  # length: 3, below the size of the length field
 )
 
+UNKNOWN_TYPE_BYTES = bytes.fromhex(
+    "70"  # type: 'p', unknown to tuskpy
+    " 00 00 00 04"  # length: 4
+)
+
+UNKNOWN_TYPE_LENGTH_BELOW_4_BYTES = bytes.fromhex(
+    "70"  # type: 'p', unknown to tuskpy
+    " 00 00 00 03"  # length: 3, below 4: the type error wins
+)
+
 
 def test_stream_decoder_gives_the_startup_message_from_one_complete_chunk():
     decoder = StreamDecoder()
@@ -120,17 +130,37 @@ def test_stream_decoder_gives_a_typed_message_with_no_body():
     assert messages == [STARTUP_MESSAGE, TERMINATE]
 
 
-def test_stream_decoder_gives_the_messages_before_a_length_below_4_then_an_error():
+@pytest.mark.parametrize(
+    ("bad_bytes", "error_pattern"),
+    [
+        pytest.param(
+            LENGTH_BELOW_4_BYTES,
+            r"^Query message length is below 4: 3$",
+            id="length-below-4",
+        ),
+        pytest.param(
+            UNKNOWN_TYPE_BYTES,
+            r"^unknown message type: 'p'$",
+            id="unknown-type-byte",
+        ),
+        pytest.param(
+            UNKNOWN_TYPE_LENGTH_BELOW_4_BYTES,
+            r"^unknown message type: 'p'$",
+            id="unknown-type-byte-and-length-below-4",
+        ),
+    ],
+)
+def test_stream_decoder_gives_the_messages_before_a_wire_encoding_error(
+    bad_bytes: bytes, error_pattern: str
+):
     decoder = StreamDecoder()
-    decoder.feed(STARTUP_MESSAGE_BYTES + LENGTH_BELOW_4_BYTES)
+    decoder.feed(STARTUP_MESSAGE_BYTES + bad_bytes)
     messages = decoder.get_messages()
 
     first_message = next(messages)
 
     assert first_message == STARTUP_MESSAGE
-    with pytest.raises(
-        WireEncodingError, match=r"^Query message length is below 4: 3$"
-    ):
+    with pytest.raises(WireEncodingError, match=error_pattern):
         next(messages)
 
 
