@@ -76,6 +76,9 @@ MAX_INT16 = 2**15 - 1
 MIN_INT16 = -(2**15)
 """The minimum Int16 value allowed."""
 
+MIN_STARTUP_MESSAGE_LENGTH = LENGTH_FIELD_SIZE + PROTOCOL_VERSION_SIZE
+"""The minimum length of a StartupMessage, the length field and the version."""
+
 
 class WireType(Enum):
     """An integer type of the wire encoding, with its name and its limits."""
@@ -159,6 +162,22 @@ class ErrorFieldType(IntEnum):
         return self.name.lower().replace("_", " ")
 
 
+def raise_if_invalid_length(subject: str, length: int, minimum: int) -> None:
+    """Raise an error if the value of a length field is below its minimum.
+
+    Args:
+        subject (str): The start of the error text, for example
+            ``"Query message"`` or ``"StartupMessage"``.
+        length (int): The value of the length field.
+        minimum (int): The minimum value of the length field.
+
+    Raises:
+        WireEncodingError: If ``length`` is below ``minimum``.
+    """
+    if length < minimum:
+        raise WireEncodingError(f"{subject} length is below {minimum}: {length}")
+
+
 def unpack_header_from(data: bytes, offset: int = 0) -> tuple[MessageType, int]:
     """Read and check the header of one typed message.
 
@@ -183,12 +202,9 @@ def unpack_header_from(data: bytes, offset: int = 0) -> tuple[MessageType, int]:
         raise WireEncodingError(f"unknown message type: {chr(type_as_int)!r}")
 
     message_type = MessageType(type_as_int)
-    if length < LENGTH_FIELD_SIZE:
-        raise WireEncodingError(
-            f"{message_type.type_name} message "
-            f"length is below {LENGTH_FIELD_SIZE}: {length}"
-        )
-
+    raise_if_invalid_length(
+        f"{message_type.type_name} message", length, LENGTH_FIELD_SIZE
+    )
     return message_type, int(length)
 
 

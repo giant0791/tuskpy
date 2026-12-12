@@ -176,3 +176,22 @@ def test_stream_decoder_gives_the_same_error_again_after_a_length_below_4():
         WireEncodingError, match=r"^Query message length is below 4: 3$"
     ):
         next(messages)
+
+
+@pytest.mark.parametrize(
+    "length",
+    [
+        pytest.param(-1, id="negative"),
+        pytest.param(0, id="zero"),
+        pytest.param(7, id="7"),
+    ],
+)
+def test_stream_decoder_rejects_a_startup_message_length_below_8(length: int):
+    decoder = StreamDecoder()
+    decoder.feed(length.to_bytes(4, "big", signed=True) + STARTUP_MESSAGE_BYTES[4:])
+    messages = decoder.get_messages()
+
+    with pytest.raises(
+        WireEncodingError, match=rf"^StartupMessage length is below 8: {length}$"
+    ):
+        next(messages)

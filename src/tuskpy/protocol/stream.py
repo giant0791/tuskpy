@@ -4,9 +4,11 @@ import struct
 from collections.abc import Iterator
 
 from tuskpy.protocol.encoding import (
+    MIN_STARTUP_MESSAGE_LENGTH,
     TYPE_BYTE_SIZE,
     Message,
     TuskpyEncoding,
+    raise_if_invalid_length,
     unpack_header_from,
 )
 from tuskpy.protocol.messages import StartupMessage
@@ -68,6 +70,9 @@ class StreamDecoder:
                 return
 
             (message_size,) = struct.unpack_from("!i", self._buffer, message_start)
+            raise_if_invalid_length(
+                StartupMessage.__name__, message_size, MIN_STARTUP_MESSAGE_LENGTH
+            )
             message_end = message_start + message_size
             if message_end > buffer_size:
                 # the buffer does not contain a complete message: nothing to yield
