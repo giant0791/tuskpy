@@ -649,12 +649,16 @@ class TuskpyEncoding:
             The StartupMessage.
 
         Raises:
-            WireEncodingError: If the major protocol version is not 3, or if
-                the bytes do not have the structure of a StartupMessage. For
-                example, a parameter name or value has no terminator or is not
-                UTF-8, or the parameter list ends before the message end.
+            WireEncodingError: If the length field is below 8, or if the
+                major protocol version is not 3, or if the bytes do not have
+                the structure of a StartupMessage. For example, a parameter
+                name or value has no terminator or is not UTF-8, or the
+                parameter list ends before the message end.
         """
         (message_end,) = struct.unpack_from("!i", data)
+        raise_if_invalid_length(
+            StartupMessage.__name__, message_end, MIN_STARTUP_MESSAGE_LENGTH
+        )
         offset = LENGTH_FIELD_SIZE
         (protocol_version,) = struct.unpack_from("!i", data, offset)
         # the most significant 16 bits contain the major version
