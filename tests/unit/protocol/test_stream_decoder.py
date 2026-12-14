@@ -195,3 +195,21 @@ def test_stream_decoder_rejects_a_startup_message_length_below_8(length: int):
         WireEncodingError, match=rf"^StartupMessage length is below 8: {length}$"
     ):
         next(messages)
+
+
+@pytest.mark.parametrize(
+    "length",
+    [
+        pytest.param(10005, id="10005"),
+        pytest.param(2**31 - 1, id="int32-max"),
+    ],
+)
+def test_stream_decoder_rejects_a_startup_message_length_above_10004(length: int):
+    decoder = StreamDecoder()
+    decoder.feed(length.to_bytes(4, "big", signed=True) + STARTUP_MESSAGE_BYTES[4:])
+    messages = decoder.get_messages()
+
+    with pytest.raises(
+        WireEncodingError, match=rf"^StartupMessage length is above 10004: {length}$"
+    ):
+        next(messages)

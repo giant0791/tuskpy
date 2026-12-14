@@ -79,6 +79,13 @@ MIN_INT16 = -(2**15)
 MIN_STARTUP_MESSAGE_LENGTH = LENGTH_FIELD_SIZE + PROTOCOL_VERSION_SIZE
 """The minimum length of a StartupMessage, the length field and the version."""
 
+MAX_STARTUP_MESSAGE_LENGTH = LENGTH_FIELD_SIZE + 10000
+"""The maximum length of a StartupMessage, the length field and 10000 bytes.
+
+10000 is MAX_STARTUP_PACKET_LENGTH in PostgreSQL. PostgreSQL compares it with
+the length without the length field, so the same messages pass here.
+"""
+
 
 class WireType(Enum):
     """An integer type of the wire encoding, with its name and its limits."""
@@ -162,20 +169,28 @@ class ErrorFieldType(IntEnum):
         return self.name.lower().replace("_", " ")
 
 
-def raise_if_invalid_length(subject: str, length: int, minimum: int) -> None:
-    """Raise an error if the value of a length field is below its minimum.
+def raise_if_invalid_length(
+    subject: str, length: int, *, minimum: int, maximum: int | None = None
+) -> None:
+    """Raise an error if the value of a length field is outside its limits.
 
     Args:
         subject (str): The start of the error text, for example
             ``"Query message"`` or ``"StartupMessage"``.
         length (int): The value of the length field.
         minimum (int): The minimum value of the length field.
+        maximum (int | None): The maximum value of the length field. None
+            means no maximum. Defaults to None.
 
     Raises:
-        WireEncodingError: If ``length`` is below ``minimum``.
+        WireEncodingError: If ``length`` is below ``minimum``, or if
+            ``maximum`` is not None and ``length`` is above ``maximum``.
     """
     if length < minimum:
         raise WireEncodingError(f"{subject} length is below {minimum}: {length}")
+
+    if maximum is not None and length > maximum:
+        raise WireEncodingError(f"{subject} length is above {maximum}: {length}")
 
 
 def unpack_header_from(data: bytes, offset: int = 0) -> tuple[MessageType, int]:
@@ -203,7 +218,7 @@ def unpack_header_from(data: bytes, offset: int = 0) -> tuple[MessageType, int]:
 
     message_type = MessageType(type_as_int)
     raise_if_invalid_length(
-        f"{message_type.type_name} message", length, LENGTH_FIELD_SIZE
+        f"{message_type.type_name} message", length, minimum=LENGTH_FIELD_SIZE
     )
     return message_type, int(length)
 
@@ -649,7 +664,7 @@ class TuskpyEncoding:
             The StartupMessage.
 
         Raises:
-            WireEncodingError: If the length field is below 8, or if the
+            WireEncodingError: If the length field is below 8 or above 10004, or if the
                 major protocol version is not 3, or if the bytes do not have
                 the structure of a StartupMessage. For example, a parameter
                 name or value has no terminator or is not UTF-8, or the
@@ -657,7 +672,10 @@ class TuskpyEncoding:
         """
         (message_end,) = struct.unpack_from("!i", data)
         raise_if_invalid_length(
-            StartupMessage.__name__, message_end, MIN_STARTUP_MESSAGE_LENGTH
+            StartupMessage.__name__,
+            message_end,
+            minimum=MIN_STARTUP_MESSAGE_LENGTH,
+            maximum=MAX_STARTUP_MESSAGE_LENGTH,
         )
         offset = LENGTH_FIELD_SIZE
         (protocol_version,) = struct.unpack_from("!i", data, offset)

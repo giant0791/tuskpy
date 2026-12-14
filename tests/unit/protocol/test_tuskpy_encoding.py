@@ -1467,3 +1467,21 @@ def test_startup_message_with_a_length_below_8_does_not_decode(data, length):
         match=re.escape(f"StartupMessage length is below 8: {length}"),
     ):
         encoding.decode_startup(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "length"),
+    [
+        (bytes.fromhex("00002715 00030000 7573657200 7475736b00 00"), 10005),
+        (bytes.fromhex("7fffffff 00030000 7573657200 7475736b00 00"), 2**31 - 1),
+    ],
+    ids=["10005", "int32-max"],
+)
+def test_startup_message_with_a_length_above_10004_does_not_decode(data, length):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(f"StartupMessage length is above 10004: {length}"),
+    ):
+        encoding.decode_startup(data)
