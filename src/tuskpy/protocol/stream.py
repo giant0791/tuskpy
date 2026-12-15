@@ -9,6 +9,7 @@ from tuskpy.protocol.encoding import (
     TYPE_BYTE_SIZE,
     Message,
     TuskpyEncoding,
+    WireEncodingError,
     raise_if_invalid_length,
     unpack_header_from,
 )
@@ -105,3 +106,16 @@ class StreamDecoder:
             message = self._encoding.decode(self._buffer[message_start:message_end])
             self._offset = message_end
             yield message
+
+    def end_of_stream(self) -> None:
+        """Tell the stream decoder that no more bytes come.
+
+        Raises:
+            WireEncodingError: If bytes are left inside a message
+                the stream decoder holds.
+        """
+        bytes_left = len(self._buffer) - self._offset
+        if bytes_left > 0:
+            raise WireEncodingError(
+                f"stream ends inside a message: {bytes_left} bytes left"
+            )

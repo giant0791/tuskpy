@@ -213,3 +213,25 @@ def test_stream_decoder_rejects_a_startup_message_length_above_10004(length: int
         WireEncodingError, match=rf"^StartupMessage length is above 10004: {length}$"
     ):
         next(messages)
+
+
+@pytest.mark.parametrize(
+    ("complete", "part"),
+    [
+        pytest.param(b"", STARTUP_MESSAGE_BYTES[:5], id="startup-message-part"),
+        pytest.param(STARTUP_MESSAGE_BYTES, QUERY_BYTES[:3], id="header-part"),
+        pytest.param(STARTUP_MESSAGE_BYTES, QUERY_BYTES[:-1], id="body-part"),
+    ],
+)
+def test_end_of_stream_rejects_a_message_that_is_not_complete(
+    complete: bytes, part: bytes
+):
+    decoder = StreamDecoder()
+    decoder.feed(complete + part)
+    list(decoder.get_messages())
+
+    with pytest.raises(
+        WireEncodingError,
+        match=rf"^stream ends inside a message: {len(part)} bytes left$",
+    ):
+        decoder.end_of_stream()
