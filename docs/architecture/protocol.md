@@ -387,3 +387,70 @@ Example: `Terminate()`, 5 bytes.
 Terminate()
 
 ```
+
+## The stream decoder
+
+The **stream decoder** (`StreamDecoder`) takes the bytes of one connection in chunks of any size and gives complete **protocol messages**, in wire order. It reads the frontend to backend direction: first one `StartupMessage`, then typed messages.
+
+The stream decoder never reads a socket. The caller reads the socket and gives the bytes to the stream decoder. So a test can choose each split of the bytes, and the same stream decoder works with each kind of socket.
+
+### Usage rules
+
+1. Give each chunk to `feed()` when it comes.
+2. After each `feed()`, read `get_messages()` until it yields no more messages.
+3. When the socket gives `b""`, the **frontend** has closed the connection. Call `end_of_stream()` once. Do not use `feed(b"")` to tell the end: it means "no new bytes", not "no more bytes".
+4. Call `end_of_stream()` as the last call. Do not call `feed()` after it.
+5. If `end_of_stream()` raises a `WireEncodingError`, the **backend** logs the error. It does not send an `ErrorResponse`, because the **frontend** is gone.
+6. When the **backend** gets a `Terminate`, it stops the loop. It reads no more bytes, so it does not call `end_of_stream()`.
+
+### The end of the stream
+
+`get_messages()` cannot tell "more bytes come later" from "the connection is closed". In both cases, the buffer can hold part of a message, and `get_messages()` yields nothing. Only the caller sees the close, so the caller must tell the stream decoder with `end_of_stream()`.
+
+PostgreSQL has no such call. In [`pqcomm.c`](https://github.com/postgres/postgres/blob/master/src/backend/libpq/pqcomm.c), the function that decodes a message also reads the socket, so it sees the close itself. The stream decoder reads no socket, so `end_of_stream()` gives it the same information. The result is the same as in PostgreSQL:
+
+| The stream ends ... | PostgreSQL | `end_of_stream()` |
+|---|---|---|
+| before the first byte | No error | No error |
+| after a complete message | No error | No error |
+| inside a `StartupMessage` | `incomplete startup packet` | `stream ends inside a message: <n> bytes left` |
+| inside the header of a typed message | `unexpected EOF within message length word` | `stream ends inside a message: <n> bytes left` |
+| inside the body of a typed message | `incomplete message from client` | `stream ends inside a message: <n> bytes left` |
+
+`<n>` is the number of bytes after the last complete message. `end_of_stream()` gives a number of bytes, not the bytes, because a part of a `StartupMessage` can have up to 10004 bytes.
+
+`end_of_stream()` does not decode messages. Complete messages that the caller did not read stay in the buffer, and they are not an error. PostgreSQL also reads all complete messages before it sees the close.
+
+The doctest gives the bytes of a `StartupMessage` and a `Query` in three chunks. The first chunk has 3 bytes, so it holds no complete message. The second chunk completes the `StartupMessage` and starts the `Query`. The third chunk completes the `Query`.
+
+```pycon
+>>> from tuskpy.protocol import Query, StartupMessage, StreamDecoder, TuskpyEncoding
+>>> encoding = TuskpyEncoding()
+>>> data = encoding.encode_startup(
+...     StartupMessage(196608, (("user", "alice"),))
+... ) + encoding.encode(Query("SELECT 1"))
+>>> decoder = StreamDecoder()
+>>> for chunk in (data[:3], data[3:25], data[25:]):
+...     decoder.feed(chunk)
+...     for message in decoder.get_messages():
+...         print(message)
+StartupMessage(protocol_version=196608, parameters=(('user', 'alice'),))
+Query(query_string='SELECT 1')
+>>> decoder.end_of_stream()
+
+```
+
+If the connection closes before the last byte of the `Query`, `end_of_stream()` raises. The `Query` has 14 bytes, so 13 bytes are left:
+
+```pycon
+>>> decoder = StreamDecoder()
+>>> decoder.feed(data[:-1])
+>>> for message in decoder.get_messages():
+...     print(message)
+StartupMessage(protocol_version=196608, parameters=(('user', 'alice'),))
+>>> decoder.end_of_stream()
+Traceback (most recent call last):
+    ...
+tuskpy.protocol.errors.WireEncodingError: stream ends inside a message: 13 bytes left
+
+```
