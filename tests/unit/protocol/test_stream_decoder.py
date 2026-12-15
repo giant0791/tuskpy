@@ -235,3 +235,42 @@ def test_end_of_stream_rejects_a_message_that_is_not_complete(
         match=rf"^stream ends inside a message: {len(part)} bytes left$",
     ):
         decoder.end_of_stream()
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(STARTUP_MESSAGE_BYTES, id="startup-message"),
+        pytest.param(STARTUP_MESSAGE_BYTES + QUERY_BYTES, id="startup-and-query"),
+    ],
+)
+def test_end_of_stream_accepts_complete_messages_that_are_not_read(data: bytes):
+    decoder = StreamDecoder()
+    decoder.feed(data)
+
+    decoder.end_of_stream()
+
+
+@pytest.mark.parametrize(
+    ("complete", "part"),
+    [
+        pytest.param(STARTUP_MESSAGE_BYTES, QUERY_BYTES[:3], id="header-part"),
+        pytest.param(STARTUP_MESSAGE_BYTES, QUERY_BYTES[:-1], id="body-part"),
+        pytest.param(
+            STARTUP_MESSAGE_BYTES + QUERY_BYTES,
+            QUERY_BYTES[:3],
+            id="two-messages-then-header-part",
+        ),
+    ],
+)
+def test_end_of_stream_rejects_a_cut_message_after_messages_that_are_not_read(
+    complete: bytes, part: bytes
+):
+    decoder = StreamDecoder()
+    decoder.feed(complete + part)
+
+    with pytest.raises(
+        WireEncodingError,
+        match=rf"^stream ends inside a message: {len(part)} bytes left$",
+    ):
+        decoder.end_of_stream()
