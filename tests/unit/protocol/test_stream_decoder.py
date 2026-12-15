@@ -215,6 +215,23 @@ def test_stream_decoder_rejects_a_startup_message_length_above_10004(length: int
         next(messages)
 
 
+def test_stream_decoder_gives_a_startup_message_with_the_length_10004():
+    value = "a" * 9989
+    decoder = StreamDecoder()
+    decoder.feed(
+        (10004).to_bytes(4, "big")  # length: 10004, the maximum
+        + STARTUP_MESSAGE_BYTES[4:8]  # protocol version: 3.0
+        + b"user\x00"
+        + value.encode()
+        + b"\x00"  # end of the value
+        + b"\x00"  # terminator
+    )
+
+    messages = list(decoder.get_messages())
+
+    assert messages == [StartupMessage(196608, (("user", value),))]
+
+
 @pytest.mark.parametrize(
     ("complete", "part"),
     [
