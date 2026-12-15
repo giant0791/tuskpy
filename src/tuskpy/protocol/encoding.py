@@ -608,11 +608,17 @@ class TuskpyEncoding:
             return CommandComplete(command_tag=command_tag)
 
         if message_type is MessageType.DATA_ROW:
+            offset = HEADER_SIZE + COLUMN_COUNT_SIZE
+            if offset > message_end:
+                raise WireEncodingError(
+                    "column count runs past the message end: "
+                    f"{data[HEADER_SIZE:message_end]!r}"
+                )
+
             (column_count,) = struct.unpack_from("!h", data, HEADER_SIZE)
             if column_count < 0:
                 raise WireEncodingError(f"column count is negative: {column_count}")
 
-            offset = HEADER_SIZE + COLUMN_COUNT_SIZE
             values: list[bytes | None] = []
             for _ in range(column_count):
                 if offset + VALUE_LENGTH_SIZE > message_end:
