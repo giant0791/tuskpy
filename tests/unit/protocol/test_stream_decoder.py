@@ -251,6 +251,16 @@ def test_end_of_stream_accepts_complete_messages_that_are_not_read(data: bytes):
     decoder.end_of_stream()
 
 
+def test_stream_decoder_gives_the_messages_that_are_not_read_after_end_of_stream():
+    decoder = StreamDecoder()
+    decoder.feed(STARTUP_MESSAGE_BYTES + QUERY_BYTES)
+    decoder.end_of_stream()
+
+    messages = list(decoder.get_messages())
+
+    assert messages == [STARTUP_MESSAGE, QUERY]
+
+
 @pytest.mark.parametrize(
     ("complete", "part"),
     [
