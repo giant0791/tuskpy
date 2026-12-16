@@ -8,7 +8,7 @@ The PostgreSQL type of a field selects the codec, not the meaning of the field:
 
 import struct
 from enum import Enum, IntEnum
-from typing import assert_never
+from typing import Literal, assert_never
 
 from tuskpy.protocol.errors import WireEncodingError
 from tuskpy.protocol.messages import (
@@ -221,6 +221,34 @@ def unpack_header_from(data: bytes, offset: int = 0) -> tuple[MessageType, int]:
         f"{message_type.type_name} message", length, minimum=LENGTH_FIELD_SIZE
     )
     return message_type, int(length)
+
+
+def _unpack_field_from(
+    format: Literal["!h"], field: str, data: bytes, message_end: int
+) -> int:
+    """Check and read the field after the header of a typed message.
+
+    Args:
+        format (str): The struct format of the field. It gives the field
+            size.
+        field (str): The field name in words, for the error text.
+        data (bytes): The bytes of the message, from the type byte on.
+        message_end (int): The position of the first byte after the message.
+
+    Raises:
+        WireEncodingError: If the field runs past the message end.
+
+    Returns:
+        int: The field value.
+    """
+    field_end = HEADER_SIZE + struct.calcsize(format)
+    if field_end > message_end:
+        raise WireEncodingError(
+            f"{field} runs past the message end: {data[HEADER_SIZE:message_end]!r}"
+        )
+
+    (value,) = struct.unpack_from(format, data, HEADER_SIZE)
+    return int(value)
 
 
 def _encode_text(field: str, text: str) -> bytes:
@@ -608,17 +636,11 @@ class TuskpyEncoding:
             return CommandComplete(command_tag=command_tag)
 
         if message_type is MessageType.DATA_ROW:
-            offset = HEADER_SIZE + COLUMN_COUNT_SIZE
-            if offset > message_end:
-                raise WireEncodingError(
-                    "column count runs past the message end: "
-                    f"{data[HEADER_SIZE:message_end]!r}"
-                )
-
-            (column_count,) = struct.unpack_from("!h", data, HEADER_SIZE)
+            column_count = _unpack_field_from("!h", "column count", data, message_end)
             if column_count < 0:
                 raise WireEncodingError(f"column count is negative: {column_count}")
 
+            offset = HEADER_SIZE + COLUMN_COUNT_SIZE
             values: list[bytes | None] = []
             for _ in range(column_count):
                 if offset + VALUE_LENGTH_SIZE > message_end:
