@@ -440,6 +440,28 @@ def test_row_description_with_a_negative_field_count_does_not_decode(data, field
         encoding.decode(data)
 
 
+@pytest.mark.parametrize(
+    ("data", "field_bytes"),
+    [
+        pytest.param(bytes.fromhex("54 00000005 01"), b"\x01", id="1-body-byte"),
+        pytest.param(bytes.fromhex("54 00000004"), b"", id="no-body"),
+        pytest.param(
+            bytes.fromhex("54 00000004 0000"), b"", id="bytes-after-the-message-end"
+        ),
+    ],
+)
+def test_row_description_with_a_field_count_past_the_message_end_does_not_decode(
+    data, field_bytes
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(f"field count runs past the message end: {field_bytes!r}"),
+    ):
+        encoding.decode(data)
+
+
 def test_row_description_with_a_field_count_out_of_the_int16_range_does_not_encode():
     encoding = TuskpyEncoding()
     message = RowDescription(fields=(ID_FIELD,) * 2**15)

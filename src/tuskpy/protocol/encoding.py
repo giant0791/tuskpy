@@ -654,7 +654,7 @@ class TuskpyEncoding:
             return DataRow(values=tuple(values))
 
         if message_type is MessageType.ROW_DESCRIPTION:
-            (field_count,) = struct.unpack_from("!h", data, HEADER_SIZE)
+            field_count = _unpack_field_from("!h", "field count", data, message_end)
             if field_count < 0:
                 raise WireEncodingError(f"field count is negative: {field_count}")
 
