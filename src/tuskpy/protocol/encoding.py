@@ -224,7 +224,7 @@ def unpack_header_from(data: bytes, offset: int = 0) -> tuple[MessageType, int]:
 
 
 def _unpack_field_from(
-    format: Literal["!h"], field: str, data: bytes, message_end: int
+    format: Literal["!h", "!i"], field: str, data: bytes, message_end: int
 ) -> int:
     """Check and read the field after the header of a typed message.
 
@@ -605,7 +605,7 @@ class TuskpyEncoding:
         message_end = TYPE_BYTE_SIZE + length
 
         if message_type is MessageType.AUTHENTICATION_OK:
-            (code,) = struct.unpack_from("!i", data, HEADER_SIZE)
+            code = _unpack_field_from("!i", "authentication code", data, message_end)
 
             if code != 0:
                 raise WireEncodingError(f"unknown authentication code: {code}")

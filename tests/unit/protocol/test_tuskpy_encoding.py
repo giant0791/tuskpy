@@ -58,6 +58,34 @@ def test_authentication_with_an_unknown_code_does_not_decode(data, error_text):
 
 
 @pytest.mark.parametrize(
+    ("data", "field_bytes"),
+    [
+        pytest.param(
+            bytes.fromhex("52 00000007 000000"), b"\x00\x00\x00", id="3-body-bytes"
+        ),
+        pytest.param(bytes.fromhex("52 00000004"), b"", id="no-body"),
+        pytest.param(
+            bytes.fromhex("52 00000004 00000000"),
+            b"",
+            id="bytes-after-the-message-end",
+        ),
+    ],
+)
+def test_authentication_with_a_code_past_the_message_end_does_not_decode(
+    data, field_bytes
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(
+            f"authentication code runs past the message end: {field_bytes!r}"
+        ),
+    ):
+        encoding.decode(data)
+
+
+@pytest.mark.parametrize(
     ("data", "error_text"),
     [
         (bytes.fromhex("70 00000004"), "unknown message type: 'p'"),
