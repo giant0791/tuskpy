@@ -8,7 +8,7 @@ The PostgreSQL type of a field selects the codec, not the meaning of the field:
 
 import struct
 from enum import Enum, IntEnum
-from typing import Literal, assert_never
+from typing import Literal, assert_never, overload
 
 from tuskpy.protocol.errors import WireEncodingError
 from tuskpy.protocol.messages import (
@@ -223,9 +223,21 @@ def unpack_header_from(data: bytes, offset: int = 0) -> tuple[MessageType, int]:
     return message_type, int(length)
 
 
+@overload
 def _unpack_field_from(
     format: Literal["!h", "!i"], field: str, data: bytes, message_end: int
-) -> int:
+) -> int: ...
+
+
+@overload
+def _unpack_field_from(
+    format: Literal["!s"], field: str, data: bytes, message_end: int
+) -> bytes: ...
+
+
+def _unpack_field_from(
+    format: Literal["!h", "!i", "!s"], field: str, data: bytes, message_end: int
+) -> int | bytes:
     """Check and read the field after the header of a typed message.
 
     Args:
@@ -239,7 +251,7 @@ def _unpack_field_from(
         WireEncodingError: If the field runs past the message end.
 
     Returns:
-        int: The field value.
+        int | bytes: The field value.
     """
     field_end = HEADER_SIZE + struct.calcsize(format)
     if field_end > message_end:
@@ -248,6 +260,8 @@ def _unpack_field_from(
         )
 
     (value,) = struct.unpack_from(format, data, HEADER_SIZE)
+    if isinstance(value, bytes):
+        return value
     return int(value)
 
 
@@ -616,7 +630,9 @@ class TuskpyEncoding:
             return Terminate()
 
         if message_type is MessageType.READY_FOR_QUERY:
-            (status_bytes,) = struct.unpack_from("!s", data, HEADER_SIZE)
+            status_bytes = _unpack_field_from(
+                "!s", "transaction status", data, message_end
+            )
 
             try:
                 transaction_status = status_bytes.decode("ascii")

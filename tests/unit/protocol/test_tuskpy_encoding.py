@@ -169,6 +169,23 @@ def test_ready_for_query_with_a_non_ascii_status_byte_does_not_decode(
         encoding.decode(data)
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(bytes.fromhex("5a 00000004"), id="no-body"),
+        pytest.param(bytes.fromhex("5a 00000004 49"), id="bytes-after-the-message-end"),
+    ],
+)
+def test_ready_for_query_with_a_status_past_the_message_end_does_not_decode(data):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape("transaction status runs past the message end: b''"),
+    ):
+        encoding.decode(data)
+
+
 def test_query_has_the_postgresql_bytes_and_survives_a_round_trip():
     encoding = TuskpyEncoding()
     message = Query(query_string="SELECT 1")
