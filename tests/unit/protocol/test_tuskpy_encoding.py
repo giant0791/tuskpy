@@ -86,6 +86,49 @@ def test_authentication_with_a_code_past_the_message_end_does_not_decode(
 
 
 @pytest.mark.parametrize(
+    ("data", "body_bytes"),
+    [
+        pytest.param(
+            bytes.fromhex("52 00000009 00000000 ff"),
+            b"\x00\x00\x00\x00\xff",
+            id="1-byte-after-the-code",
+        ),
+        pytest.param(
+            bytes.fromhex("52 00000009 00000000 ff 5a"),
+            b"\x00\x00\x00\x00\xff",
+            id="bytes-after-the-message-end",
+        ),
+        pytest.param(
+            bytes.fromhex("52 00000009 00000003 ff"),
+            b"\x00\x00\x00\x03\xff",
+            id="unknown-code",
+        ),
+    ],
+)
+def test_authentication_with_a_code_before_the_message_end_does_not_decode(
+    data, body_bytes
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(
+            f"authentication code ends before the message end: {body_bytes!r}"
+        ),
+    ):
+        encoding.decode(data)
+
+
+def test_authentication_ok_with_bytes_after_the_message_end_decodes():
+    encoding = TuskpyEncoding()
+    data = bytes.fromhex("52 00000008 00000000 5a")
+
+    decoded = encoding.decode(data)
+
+    assert decoded == AuthenticationOk()
+
+
+@pytest.mark.parametrize(
     ("data", "error_text"),
     [
         (bytes.fromhex("70 00000004"), "unknown message type: 'p'"),

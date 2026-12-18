@@ -621,6 +621,13 @@ class TuskpyEncoding:
         if message_type is MessageType.AUTHENTICATION_OK:
             code = _unpack_field_from("!i", "authentication code", data, message_end)
 
+            field_end = HEADER_SIZE + struct.calcsize("!i")
+            if field_end != message_end:
+                body_bytes = data[HEADER_SIZE:message_end]
+                raise WireEncodingError(
+                    f"authentication code ends before the message end: {body_bytes!r}"
+                )
+
             if code != 0:
                 raise WireEncodingError(f"unknown authentication code: {code}")
 
