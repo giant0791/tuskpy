@@ -251,7 +251,7 @@ def _unpack_field_from(
         WireEncodingError: If the field runs past the message end.
 
     Returns:
-        int | bytes: The field value.
+        int | bytes: The field value, int for "!h" and "!i", bytes for "!s".
     """
     field_end = HEADER_SIZE + struct.calcsize(format)
     if field_end > message_end:
