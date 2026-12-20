@@ -61,12 +61,13 @@ storage | shared_memory
 types
 ```
 
-import-linter enforces four contracts, in `pyproject.toml`. It runs in pre-commit, so the CI `lint` job runs it.
+import-linter enforces five contracts, in `pyproject.toml`. It runs in pre-commit, so the CI `lint` job runs it.
 
 1. `tuskpy.client | tuskpy.server` above `tuskpy.protocol`. The two sides never import each other, and the protocol imports neither side.
 2. The server ladder above.
 3. `cli` above `api`, inside `tuskpy.client`.
 4. Third-party libraries stay at the edges. `tuskpy.server` and `tuskpy.protocol` do not import `prompt_toolkit`, `rich`, or `sqlalchemy`. `tuskpy.client.api` does not import `prompt_toolkit` or `rich`. Only `tuskpy.client.api.dialect` imports `sqlalchemy`.
+5. Code outside `tuskpy.protocol` imports only the package `tuskpy.protocol`, never a module inside it (for example `tuskpy.protocol.encoding`). The modules inside the package can import each other.
 
 A PR that adds a new dependency between components changes the contracts in the same PR, so the change is visible in review.
 

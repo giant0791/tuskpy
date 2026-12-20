@@ -149,3 +149,9 @@ ignore_imports = [
 ]
 # The dialect has no submodules yet, so the wildcard line matches nothing.
 unmatched_ignore_imports_alerting = "none"
+
+[[tool.importlinter.contracts]]
+name = "5. Code outside the protocol imports only tuskpy.protocol"
+type = "protected"
+protected_modules = ["tuskpy.protocol.*"]
+allowed_importers = ["tuskpy.protocol"]
