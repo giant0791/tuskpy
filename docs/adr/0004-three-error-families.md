@@ -20,6 +20,7 @@ tuskpy has three error families. Each family lives in the package where its erro
   - An operation on a closed connection or cursor gives `InterfaceError`.
   - `commit()` and `rollback()` give `NotSupportedError`.
 - Message text: lowercase, no period, the bad value last with `!r`, for example `transaction status must be 1 byte: 'IT'`. A type byte shows as a character: `unknown message type: 'c'`. The text uses the PostgreSQL field name in words, not the Python attribute name.
+- A caller bug in `tuskpy.protocol` or the server, for example a call in the wrong order, raises the Python built-in `RuntimeError`. It is not in one of the three families. The bytes and the SQL can be correct, and only a change to the calling code fixes the bug. Example: `StreamDecoder.feed()` after `end_of_stream()` raises `RuntimeError("feed() after end_of_stream()")` (issue #41). This rule does not change the `InterfaceError` rule above. `InterfaceError` is a PEP 249 rule at the public boundary of the tuskpy API.
 
 ## Considered options
 
@@ -28,6 +29,9 @@ tuskpy has three error families. Each family lives in the package where its erro
 - **The name `ProtocolError`.** Rejected. "Wire protocol" is ambiguous in `CONTEXT.md`. The name `EncodingError` is too close to the text codec errors.
 - **`WireEncodeError` and `WireDecodeError` now.** Rejected. No caller needs the direction yet.
 - **`SqlError` in `tuskpy.server.types`.** Rejected. `types` holds types and values. An error is neither.
+- **`WireEncodingError` for a caller bug.** Rejected. A **wire encoding error** means that bytes cannot become a **protocol message**, or back. After a caller bug, the bytes can be correct. The **backend** logs a **wire encoding error** at the end of the stream as a **frontend** problem, so a **backend** bug then looks like a bad **frontend**.
+- **A new class for a caller bug, for example `StreamClosedError`.** Rejected. No caller catches it. The only fix is to change the calling code. We add a class only when a caller must handle one case alone.
+- **`ValueError` for a caller bug.** Rejected. The argument is not the problem. The state of the object is the problem, and `RuntimeError` is the Python class for that.
 - **Only `ProgrammingError` and `NotSupportedError` in the tuskpy API.** Rejected. The module then does not follow PEP 249, and the dialect can break.
 
 ## Consequences
