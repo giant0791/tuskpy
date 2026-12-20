@@ -523,6 +523,7 @@ def test_row_description_with_a_field_count_that_is_too_high_does_not_decode(
     [
         (bytes.fromhex(f"54 00000032 0001 {ID_FIELD_HEX} {NAME_FIELD_HEX}"), 1),
         (bytes.fromhex(f"54 0000001b 0000 {ID_FIELD_HEX}"), 0),
+        (bytes.fromhex("54 00000007 0000 00"), 0),
     ],
 )
 def test_row_description_with_a_field_count_that_is_too_low_does_not_decode(
@@ -828,6 +829,7 @@ def test_data_row_with_a_column_count_that_is_too_high_does_not_decode(
         (bytes.fromhex("44 0000000b 0000 00000001 31"), 0),
         (bytes.fromhex("44 00000010 0001 00000001 31 00000001 32"), 1),
         (bytes.fromhex("44 0000000f 0001 00000001 31 ffffffff 5a 00000005 49"), 1),
+        (bytes.fromhex("44 00000007 0000 00"), 0),
     ],
 )
 def test_data_row_with_a_column_count_that_is_too_low_does_not_decode(
