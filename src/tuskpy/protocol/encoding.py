@@ -8,7 +8,7 @@ The PostgreSQL type of a field selects the codec, not the meaning of the field:
 
 import struct
 from enum import Enum, IntEnum
-from typing import assert_never
+from typing import Literal, assert_never, overload
 
 from tuskpy.protocol.errors import WireEncodingError
 from tuskpy.protocol.messages import (
@@ -76,6 +76,16 @@ MAX_INT16 = 2**15 - 1
 MIN_INT16 = -(2**15)
 """The minimum Int16 value allowed."""
 
+MIN_STARTUP_MESSAGE_LENGTH = LENGTH_FIELD_SIZE + PROTOCOL_VERSION_SIZE
+"""The minimum length of a StartupMessage, the length field and the version."""
+
+MAX_STARTUP_MESSAGE_LENGTH = LENGTH_FIELD_SIZE + 10000
+"""The maximum length of a StartupMessage, the length field and 10000 bytes.
+
+10000 is MAX_STARTUP_PACKET_LENGTH in PostgreSQL. PostgreSQL compares it with
+the length without the length field, so the same messages pass here.
+"""
+
 
 class WireType(Enum):
     """An integer type of the wire encoding, with its name and its limits."""
@@ -115,6 +125,35 @@ class MessageType(IntEnum):
     DATA_ROW = ord("D")
     ERROR_RESPONSE = ord("E")
 
+    @property
+    def type_name(self) -> str:
+        """The name of the protocol message class for this message type."""
+        if self.name == "AUTHENTICATION_OK":
+            return AuthenticationOk.__name__
+
+        if self.name == "COMMAND_COMPLETE":
+            return CommandComplete.__name__
+
+        if self.name == "DATA_ROW":
+            return DataRow.__name__
+
+        if self.name == "ERROR_RESPONSE":
+            return ErrorResponse.__name__
+
+        if self.name == "QUERY":
+            return Query.__name__
+
+        if self.name == "READY_FOR_QUERY":
+            return ReadyForQuery.__name__
+
+        if self.name == "ROW_DESCRIPTION":
+            return RowDescription.__name__
+
+        if self.name == "TERMINATE":
+            return Terminate.__name__
+
+        assert_never(self.name)
+
 
 class ErrorFieldType(IntEnum):
     """The field type byte of each ErrorResponse field in the tuskpy encoding."""
@@ -128,6 +167,141 @@ class ErrorFieldType(IntEnum):
     def field(self) -> str:
         """The field name in words, for the error text."""
         return self.name.lower().replace("_", " ")
+
+
+def raise_if_invalid_length(
+    subject: str, length: int, *, minimum: int, maximum: int | None = None
+) -> None:
+    """Raise an error if the value of a length field is outside its limits.
+
+    Args:
+        subject (str): The start of the error text, for example
+            ``"Query message"`` or ``"StartupMessage"``.
+        length (int): The value of the length field.
+        minimum (int): The minimum value of the length field.
+        maximum (int | None): The maximum value of the length field. None
+            means no maximum. Defaults to None.
+
+    Raises:
+        WireEncodingError: If ``length`` is below ``minimum``, or if
+            ``maximum`` is not None and ``length`` is above ``maximum``.
+    """
+    if length < minimum:
+        raise WireEncodingError(f"{subject} length is below {minimum}: {length}")
+
+    if maximum is not None and length > maximum:
+        raise WireEncodingError(f"{subject} length is above {maximum}: {length}")
+
+
+def unpack_header_from(data: bytes, offset: int = 0) -> tuple[MessageType, int]:
+    """Read and check the header of one typed message.
+
+    The header is the type byte, then the length field. The function checks
+    the type byte before the length field.
+
+    Args:
+        data (bytes): The bytes that contain the header.
+        offset (int): The position of the type byte in ``data``. The default
+            is 0.
+
+    Raises:
+        WireEncodingError: If the type byte is unknown, or if the length
+            field is below 4.
+
+    Returns:
+        tuple[MessageType, int]: The message type and the value of the length
+        field.
+    """
+    type_as_int, length = struct.unpack_from("!Bi", data, offset)
+    if type_as_int not in MessageType:
+        raise WireEncodingError(f"unknown message type: {chr(type_as_int)!r}")
+
+    message_type = MessageType(type_as_int)
+    raise_if_invalid_length(
+        f"{message_type.type_name} message", length, minimum=LENGTH_FIELD_SIZE
+    )
+    return message_type, int(length)
+
+
+@overload
+def _unpack_field_from(
+    format: Literal["!h", "!i"], field: str, data: bytes, message_end: int
+) -> int: ...
+
+
+@overload
+def _unpack_field_from(
+    format: Literal["!s"], field: str, data: bytes, message_end: int
+) -> bytes: ...
+
+
+def _unpack_field_from(
+    format: Literal["!h", "!i", "!s"], field: str, data: bytes, message_end: int
+) -> int | bytes:
+    """Check and read the field after the header of a typed message.
+
+    Args:
+        format (str): The struct format of the field. It gives the field
+            size.
+        field (str): The field name in words, for the error text.
+        data (bytes): The bytes of the message, from the type byte on.
+        message_end (int): The position of the first byte after the message.
+
+    Raises:
+        WireEncodingError: If the field runs past the message end.
+
+    Returns:
+        int | bytes: The field value, int for "!h" and "!i", bytes for "!s".
+    """
+    field_end = HEADER_SIZE + struct.calcsize(format)
+    if field_end > message_end:
+        raise WireEncodingError(
+            f"{field} runs past the message end: {data[HEADER_SIZE:message_end]!r}"
+        )
+
+    (value,) = struct.unpack_from(format, data, HEADER_SIZE)
+    if isinstance(value, bytes):
+        return value
+    return int(value)
+
+
+@overload
+def _unpack_only_field_from(
+    format: Literal["!i"], field: str, data: bytes, message_end: int
+) -> int: ...
+
+
+@overload
+def _unpack_only_field_from(
+    format: Literal["!s"], field: str, data: bytes, message_end: int
+) -> bytes: ...
+
+
+def _unpack_only_field_from(
+    format: Literal["!i", "!s"], field: str, data: bytes, message_end: int
+) -> int | bytes:
+    """Check and read the only field of the message body.
+
+    Args:
+        format (str): The struct format of the field. It gives the field
+            size.
+        field (str): The field name in words, for the error text.
+        data (bytes): The bytes of the message, from the type byte on.
+        message_end (int): The position of the first byte after the message.
+
+    Raises:
+        WireEncodingError: If the field runs past the message end, or ends
+            before it.
+
+    Returns:
+        int | bytes: The field value, int for "!i", bytes for "!s".
+    """
+    value = _unpack_field_from(format, field, data, message_end)
+    field_end = HEADER_SIZE + struct.calcsize(format)
+    if field_end != message_end:
+        body_bytes = data[HEADER_SIZE:message_end]
+        raise WireEncodingError(f"{field} ends before the message end: {body_bytes!r}")
+    return value
 
 
 def _encode_text(field: str, text: str) -> bytes:
@@ -474,26 +648,32 @@ class TuskpyEncoding:
 
         Raises:
             WireEncodingError: If the bytes do not have the structure of a
-                message. For example, the type byte is unknown, a text has no
-                terminator or is not UTF-8, a count does not agree with the
-                data, or an ErrorResponse has no S, V, C, or M field.
+                message. For example, the type byte is unknown, the length
+                field is below 4, a text has no terminator or is not UTF-8, a
+                count does not agree with the data, or an ErrorResponse has no
+                S, V, C, or M field. decode checks the type byte before the
+                length field.
         """
-        message_type, length = struct.unpack_from("!Bi", data)
+        message_type, length = unpack_header_from(data)
         message_end = TYPE_BYTE_SIZE + length
 
-        if message_type == MessageType.AUTHENTICATION_OK:
-            (code,) = struct.unpack_from("!i", data, HEADER_SIZE)
+        if message_type is MessageType.AUTHENTICATION_OK:
+            code = _unpack_only_field_from(
+                "!i", "authentication code", data, message_end
+            )
 
             if code != 0:
                 raise WireEncodingError(f"unknown authentication code: {code}")
 
             return AuthenticationOk()
 
-        if message_type == MessageType.TERMINATE:
+        if message_type is MessageType.TERMINATE:
             return Terminate()
 
-        if message_type == MessageType.READY_FOR_QUERY:
-            (status_bytes,) = struct.unpack_from("!s", data, HEADER_SIZE)
+        if message_type is MessageType.READY_FOR_QUERY:
+            status_bytes = _unpack_only_field_from(
+                "!s", "transaction status", data, message_end
+            )
 
             try:
                 transaction_status = status_bytes.decode("ascii")
@@ -504,16 +684,16 @@ class TuskpyEncoding:
 
             return ReadyForQuery(transaction_status=transaction_status)
 
-        if message_type == MessageType.QUERY:
+        if message_type is MessageType.QUERY:
             query_string = _decode_string_payload("query string", length, data)
             return Query(query_string=query_string)
 
-        if message_type == MessageType.COMMAND_COMPLETE:
+        if message_type is MessageType.COMMAND_COMPLETE:
             command_tag = _decode_string_payload("command tag", length, data)
             return CommandComplete(command_tag=command_tag)
 
-        if message_type == MessageType.DATA_ROW:
-            (column_count,) = struct.unpack_from("!h", data, HEADER_SIZE)
+        if message_type is MessageType.DATA_ROW:
+            column_count = _unpack_field_from("!h", "column count", data, message_end)
             if column_count < 0:
                 raise WireEncodingError(f"column count is negative: {column_count}")
 
@@ -530,8 +710,8 @@ class TuskpyEncoding:
 
             return DataRow(values=tuple(values))
 
-        if message_type == MessageType.ROW_DESCRIPTION:
-            (field_count,) = struct.unpack_from("!h", data, HEADER_SIZE)
+        if message_type is MessageType.ROW_DESCRIPTION:
+            field_count = _unpack_field_from("!h", "field count", data, message_end)
             if field_count < 0:
                 raise WireEncodingError(f"field count is negative: {field_count}")
 
@@ -549,10 +729,10 @@ class TuskpyEncoding:
 
             return RowDescription(fields=tuple(fields))
 
-        if message_type == MessageType.ERROR_RESPONSE:
+        if message_type is MessageType.ERROR_RESPONSE:
             return _decode_error(data, message_end)
 
-        raise WireEncodingError(f"unknown message type: {chr(message_type)!r}")
+        assert_never(message_type)
 
     def decode_startup(self, data: bytes) -> StartupMessage:
         """Turn the bytes of the first message of a connection into a message.
@@ -569,12 +749,19 @@ class TuskpyEncoding:
             The StartupMessage.
 
         Raises:
-            WireEncodingError: If the major protocol version is not 3, or if
-                the bytes do not have the structure of a StartupMessage. For
-                example, a parameter name or value has no terminator or is not
-                UTF-8, or the parameter list ends before the message end.
+            WireEncodingError: If the length field is below 8 or above 10004, or if the
+                major protocol version is not 3, or if the bytes do not have
+                the structure of a StartupMessage. For example, a parameter
+                name or value has no terminator or is not UTF-8, or the
+                parameter list ends before the message end.
         """
         (message_end,) = struct.unpack_from("!i", data)
+        raise_if_invalid_length(
+            StartupMessage.__name__,
+            message_end,
+            minimum=MIN_STARTUP_MESSAGE_LENGTH,
+            maximum=MAX_STARTUP_MESSAGE_LENGTH,
+        )
         offset = LENGTH_FIELD_SIZE
         (protocol_version,) = struct.unpack_from("!i", data, offset)
         # the most significant 16 bits contain the major version

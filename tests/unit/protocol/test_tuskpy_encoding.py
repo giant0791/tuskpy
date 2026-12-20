@@ -58,17 +58,106 @@ def test_authentication_with_an_unknown_code_does_not_decode(data, error_text):
 
 
 @pytest.mark.parametrize(
+    ("data", "field_bytes"),
+    [
+        pytest.param(
+            bytes.fromhex("52 00000007 000000"), b"\x00\x00\x00", id="3-body-bytes"
+        ),
+        pytest.param(bytes.fromhex("52 00000004"), b"", id="no-body"),
+        pytest.param(
+            bytes.fromhex("52 00000004 00000000"),
+            b"",
+            id="bytes-after-the-message-end",
+        ),
+    ],
+)
+def test_authentication_with_a_code_past_the_message_end_does_not_decode(
+    data, field_bytes
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(
+            f"authentication code runs past the message end: {field_bytes!r}"
+        ),
+    ):
+        encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "body_bytes"),
+    [
+        pytest.param(
+            bytes.fromhex("52 00000009 00000000 ff"),
+            b"\x00\x00\x00\x00\xff",
+            id="1-byte-after-the-code",
+        ),
+        pytest.param(
+            bytes.fromhex("52 00000009 00000000 ff 5a"),
+            b"\x00\x00\x00\x00\xff",
+            id="bytes-after-the-message-end",
+        ),
+        pytest.param(
+            bytes.fromhex("52 00000009 00000003 ff"),
+            b"\x00\x00\x00\x03\xff",
+            id="unknown-code",
+        ),
+    ],
+)
+def test_authentication_with_a_code_before_the_message_end_does_not_decode(
+    data, body_bytes
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(
+            f"authentication code ends before the message end: {body_bytes!r}"
+        ),
+    ):
+        encoding.decode(data)
+
+
+def test_authentication_ok_with_bytes_after_the_message_end_decodes():
+    encoding = TuskpyEncoding()
+    data = bytes.fromhex("52 00000008 00000000 5a")
+
+    decoded = encoding.decode(data)
+
+    assert decoded == AuthenticationOk()
+
+
+@pytest.mark.parametrize(
     ("data", "error_text"),
     [
         (bytes.fromhex("70 00000004"), "unknown message type: 'p'"),
         (bytes.fromhex("00 00000004"), "unknown message type: '\\x00'"),
+        (bytes.fromhex("70 00000003"), "unknown message type: 'p'"),
     ],
-    ids=["password-message", "zero-byte"],
+    ids=["password-message", "zero-byte", "password-message-length-below-4"],
 )
 def test_message_with_an_unknown_type_does_not_decode(data, error_text):
     encoding = TuskpyEncoding()
 
     with pytest.raises(WireEncodingError, match=re.escape(error_text)):
+        encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "error_text"),
+    [
+        (bytes.fromhex("51 00000003"), "Query message length is below 4: 3"),
+        (bytes.fromhex("58 00000003"), "Terminate message length is below 4: 3"),
+        (bytes.fromhex("58 ffffffff"), "Terminate message length is below 4: -1"),
+        (bytes.fromhex("52 00000003"), "AuthenticationOk message length is below 4: 3"),
+    ],
+    ids=["query", "terminate", "terminate-negative", "authentication-ok"],
+)
+def test_message_with_a_length_below_4_does_not_decode(data, error_text):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(WireEncodingError, match=f"^{re.escape(error_text)}$"):
         encoding.decode(data)
 
 
@@ -121,6 +210,66 @@ def test_ready_for_query_with_a_non_ascii_status_byte_does_not_decode(
 
     with pytest.raises(WireEncodingError, match="transaction status must be ASCII"):
         encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(bytes.fromhex("5a 00000004"), id="no-body"),
+        pytest.param(bytes.fromhex("5a 00000004 49"), id="bytes-after-the-message-end"),
+    ],
+)
+def test_ready_for_query_with_a_status_past_the_message_end_does_not_decode(data):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape("transaction status runs past the message end: b''"),
+    ):
+        encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "body_bytes"),
+    [
+        pytest.param(
+            bytes.fromhex("5a 00000006 49 ff"),
+            b"I\xff",
+            id="1-byte-after-the-status",
+        ),
+        pytest.param(
+            bytes.fromhex("5a 00000006 49 ff 5a"),
+            b"I\xff",
+            id="bytes-after-the-message-end",
+        ),
+        pytest.param(
+            bytes.fromhex("5a 00000006 ff ff"),
+            b"\xff\xff",
+            id="non-ascii-status",
+        ),
+    ],
+)
+def test_ready_for_query_with_a_status_before_the_message_end_does_not_decode(
+    data, body_bytes
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(
+            f"transaction status ends before the message end: {body_bytes!r}"
+        ),
+    ):
+        encoding.decode(data)
+
+
+def test_ready_for_query_with_bytes_after_the_message_end_decodes():
+    encoding = TuskpyEncoding()
+    data = bytes.fromhex("5a 00000005 49 5a")
+
+    decoded = encoding.decode(data)
+
+    assert decoded == ReadyForQuery(transaction_status="I")
 
 
 def test_query_has_the_postgresql_bytes_and_survives_a_round_trip():
@@ -374,6 +523,7 @@ def test_row_description_with_a_field_count_that_is_too_high_does_not_decode(
     [
         (bytes.fromhex(f"54 00000032 0001 {ID_FIELD_HEX} {NAME_FIELD_HEX}"), 1),
         (bytes.fromhex(f"54 0000001b 0000 {ID_FIELD_HEX}"), 0),
+        (bytes.fromhex("54 00000007 0000 00"), 0),
     ],
 )
 def test_row_description_with_a_field_count_that_is_too_low_does_not_decode(
@@ -418,6 +568,28 @@ def test_row_description_with_a_negative_field_count_does_not_decode(data, field
 
     with pytest.raises(
         WireEncodingError, match=f"field count is negative: {field_count}"
+    ):
+        encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "field_bytes"),
+    [
+        pytest.param(bytes.fromhex("54 00000005 01"), b"\x01", id="1-body-byte"),
+        pytest.param(bytes.fromhex("54 00000004"), b"", id="no-body"),
+        pytest.param(
+            bytes.fromhex("54 00000004 0000"), b"", id="bytes-after-the-message-end"
+        ),
+    ],
+)
+def test_row_description_with_a_field_count_past_the_message_end_does_not_decode(
+    data, field_bytes
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(f"field count runs past the message end: {field_bytes!r}"),
     ):
         encoding.decode(data)
 
@@ -657,6 +829,7 @@ def test_data_row_with_a_column_count_that_is_too_high_does_not_decode(
         (bytes.fromhex("44 0000000b 0000 00000001 31"), 0),
         (bytes.fromhex("44 00000010 0001 00000001 31 00000001 32"), 1),
         (bytes.fromhex("44 0000000f 0001 00000001 31 ffffffff 5a 00000005 49"), 1),
+        (bytes.fromhex("44 00000007 0000 00"), 0),
     ],
 )
 def test_data_row_with_a_column_count_that_is_too_low_does_not_decode(
@@ -682,6 +855,28 @@ def test_data_row_with_a_negative_column_count_does_not_decode(data, column_coun
 
     with pytest.raises(
         WireEncodingError, match=f"column count is negative: {column_count}"
+    ):
+        encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "field_bytes"),
+    [
+        pytest.param(bytes.fromhex("44 00000005 01"), b"\x01", id="1-body-byte"),
+        pytest.param(bytes.fromhex("44 00000004"), b"", id="no-body"),
+        pytest.param(
+            bytes.fromhex("44 00000004 0000"), b"", id="bytes-after-the-message-end"
+        ),
+    ],
+)
+def test_data_row_with_a_column_count_past_the_message_end_does_not_decode(
+    data, field_bytes
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(f"column count runs past the message end: {field_bytes!r}"),
     ):
         encoding.decode(data)
 
@@ -1429,3 +1624,41 @@ def test_startup_message_with_a_protocol_version_out_of_the_int32_range_does_not
 
     with pytest.raises(WireEncodingError, match=re.escape(error_text)):
         encoding.encode_startup(message)
+
+
+@pytest.mark.parametrize(
+    ("data", "length"),
+    [
+        (bytes.fromhex("ffffffff 00030000 7573657200 7475736b00 00"), -1),
+        (bytes.fromhex("00000000 00030000 7573657200 7475736b00 00"), 0),
+        (bytes.fromhex("00000007 00030000 7573657200 7475736b00 00"), 7),
+        (bytes.fromhex("00000004"), 4),
+    ],
+    ids=["negative", "zero", "7", "length-field-only"],
+)
+def test_startup_message_with_a_length_below_8_does_not_decode(data, length):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(f"StartupMessage length is below 8: {length}"),
+    ):
+        encoding.decode_startup(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "length"),
+    [
+        (bytes.fromhex("00002715 00030000 7573657200 7475736b00 00"), 10005),
+        (bytes.fromhex("7fffffff 00030000 7573657200 7475736b00 00"), 2**31 - 1),
+    ],
+    ids=["10005", "int32-max"],
+)
+def test_startup_message_with_a_length_above_10004_does_not_decode(data, length):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(f"StartupMessage length is above 10004: {length}"),
+    ):
+        encoding.decode_startup(data)

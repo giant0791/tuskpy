@@ -14,6 +14,7 @@ from .messages import (
     StartupMessage,
     Terminate,
 )
+from .stream import StreamDecoder
 
 __all__ = [
     "AuthenticationOk",
@@ -25,6 +26,7 @@ __all__ = [
     "ReadyForQuery",
     "RowDescription",
     "StartupMessage",
+    "StreamDecoder",
     "Terminate",
     "TuskpyEncoding",
     "WireEncodingError",
