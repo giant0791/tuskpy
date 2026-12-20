@@ -399,7 +399,7 @@ The stream decoder never reads a socket. The caller reads the socket and gives t
 1. Give each chunk to `feed()` when it comes.
 2. After each `feed()`, read `get_messages()` until it yields no more messages.
 3. When the socket gives `b""`, the **frontend** has closed the connection. Call `end_of_stream()` once. Do not use `feed(b"")` to tell the end: it means "no new bytes", not "no more bytes".
-4. Call `end_of_stream()` as the last call. Do not call `feed()` after it.
+4. After `end_of_stream()`, do not call `feed()` or `end_of_stream()`. Both calls raise a `RuntimeError`, also when `end_of_stream()` raised a `WireEncodingError`. `get_messages()` still yields the complete messages in the buffer.
 5. If `end_of_stream()` raises a `WireEncodingError`, the **backend** logs the error. It does not send an `ErrorResponse`, because the **frontend** is gone.
 6. When the **backend** gets a `Terminate`, it stops the loop. It reads no more bytes, so it does not call `end_of_stream()`.
 

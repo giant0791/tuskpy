@@ -337,3 +337,33 @@ def test_end_of_stream_rejects_an_unknown_type_byte():
 
     with pytest.raises(WireEncodingError, match=r"^unknown message type: 'p'$"):
         decoder.end_of_stream()
+
+
+def test_stream_decoder_rejects_feed_after_end_of_stream():
+    decoder = StreamDecoder()
+    decoder.feed(STARTUP_MESSAGE_BYTES)
+    decoder.end_of_stream()
+
+    with pytest.raises(RuntimeError, match=r"^feed\(\) after end_of_stream\(\)$"):
+        decoder.feed(QUERY_BYTES)
+
+
+def test_stream_decoder_rejects_a_second_end_of_stream():
+    decoder = StreamDecoder()
+    decoder.feed(STARTUP_MESSAGE_BYTES)
+    decoder.end_of_stream()
+
+    with pytest.raises(
+        RuntimeError, match=r"^end_of_stream\(\) after end_of_stream\(\)$"
+    ):
+        decoder.end_of_stream()
+
+
+def test_stream_decoder_rejects_feed_after_end_of_stream_that_raises():
+    decoder = StreamDecoder()
+    decoder.feed(STARTUP_MESSAGE_BYTES + QUERY_BYTES[:3])
+    with pytest.raises(WireEncodingError):
+        decoder.end_of_stream()
+
+    with pytest.raises(RuntimeError, match=r"^feed\(\) after end_of_stream\(\)$"):
+        decoder.feed(QUERY_BYTES[3:])
