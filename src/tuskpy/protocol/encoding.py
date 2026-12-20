@@ -265,6 +265,45 @@ def _unpack_field_from(
     return int(value)
 
 
+@overload
+def _unpack_only_field_from(
+    format: Literal["!i"], field: str, data: bytes, message_end: int
+) -> int: ...
+
+
+@overload
+def _unpack_only_field_from(
+    format: Literal["!s"], field: str, data: bytes, message_end: int
+) -> bytes: ...
+
+
+def _unpack_only_field_from(
+    format: Literal["!i", "!s"], field: str, data: bytes, message_end: int
+) -> int | bytes:
+    """Check and read the only field of the message body.
+
+    Args:
+        format (str): The struct format of the field. It gives the field
+            size.
+        field (str): The field name in words, for the error text.
+        data (bytes): The bytes of the message, from the type byte on.
+        message_end (int): The position of the first byte after the message.
+
+    Raises:
+        WireEncodingError: If the field runs past the message end, or ends
+            before it.
+
+    Returns:
+        int | bytes: The field value, int for "!i", bytes for "!s".
+    """
+    value = _unpack_field_from(format, field, data, message_end)
+    field_end = HEADER_SIZE + struct.calcsize(format)
+    if field_end != message_end:
+        body_bytes = data[HEADER_SIZE:message_end]
+        raise WireEncodingError(f"{field} ends before the message end: {body_bytes!r}")
+    return value
+
+
 def _encode_text(field: str, text: str) -> bytes:
     """Turn text into UTF-8 bytes with a terminator."""
     if STRING_TERMINATOR.decode("utf-8") in text:
@@ -619,14 +658,9 @@ class TuskpyEncoding:
         message_end = TYPE_BYTE_SIZE + length
 
         if message_type is MessageType.AUTHENTICATION_OK:
-            code = _unpack_field_from("!i", "authentication code", data, message_end)
-
-            field_end = HEADER_SIZE + struct.calcsize("!i")
-            if field_end != message_end:
-                body_bytes = data[HEADER_SIZE:message_end]
-                raise WireEncodingError(
-                    f"authentication code ends before the message end: {body_bytes!r}"
-                )
+            code = _unpack_only_field_from(
+                "!i", "authentication code", data, message_end
+            )
 
             if code != 0:
                 raise WireEncodingError(f"unknown authentication code: {code}")
@@ -637,7 +671,7 @@ class TuskpyEncoding:
             return Terminate()
 
         if message_type is MessageType.READY_FOR_QUERY:
-            status_bytes = _unpack_field_from(
+            status_bytes = _unpack_only_field_from(
                 "!s", "transaction status", data, message_end
             )
 

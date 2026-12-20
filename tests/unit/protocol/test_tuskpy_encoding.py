@@ -229,6 +229,49 @@ def test_ready_for_query_with_a_status_past_the_message_end_does_not_decode(data
         encoding.decode(data)
 
 
+@pytest.mark.parametrize(
+    ("data", "body_bytes"),
+    [
+        pytest.param(
+            bytes.fromhex("5a 00000006 49 ff"),
+            b"I\xff",
+            id="1-byte-after-the-status",
+        ),
+        pytest.param(
+            bytes.fromhex("5a 00000006 49 ff 5a"),
+            b"I\xff",
+            id="bytes-after-the-message-end",
+        ),
+        pytest.param(
+            bytes.fromhex("5a 00000006 ff ff"),
+            b"\xff\xff",
+            id="non-ascii-status",
+        ),
+    ],
+)
+def test_ready_for_query_with_a_status_before_the_message_end_does_not_decode(
+    data, body_bytes
+):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(
+        WireEncodingError,
+        match=re.escape(
+            f"transaction status ends before the message end: {body_bytes!r}"
+        ),
+    ):
+        encoding.decode(data)
+
+
+def test_ready_for_query_with_bytes_after_the_message_end_decodes():
+    encoding = TuskpyEncoding()
+    data = bytes.fromhex("5a 00000005 49 5a")
+
+    decoded = encoding.decode(data)
+
+    assert decoded == ReadyForQuery(transaction_status="I")
+
+
 def test_query_has_the_postgresql_bytes_and_survives_a_round_trip():
     encoding = TuskpyEncoding()
     message = Query(query_string="SELECT 1")
