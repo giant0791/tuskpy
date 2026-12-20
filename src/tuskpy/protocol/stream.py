@@ -55,10 +55,14 @@ class StreamDecoder:
     _offset: int
     """The position in the buffer where the next read starts."""
 
+    _stream_ended: bool
+    """``True`` after the first call to :meth:`end_of_stream`."""
+
     def __init__(self) -> None:
         """Make a stream decoder with an empty buffer."""
         self._buffer = b""
         self._offset = 0
+        self._stream_ended = False
         self._encoding = TuskpyEncoding()
 
     def feed(self, data: bytes) -> None:
@@ -66,7 +70,13 @@ class StreamDecoder:
 
         Args:
             data (bytes): The next chunk of bytes from the connection.
+
+        Raises:
+            RuntimeError: If the caller already called :meth:`end_of_stream`.
         """
+        if self._stream_ended:
+            raise RuntimeError("feed() after end_of_stream()")
+
         self._buffer += data
 
     def get_messages(self) -> Iterator[StartupMessage | Message]:
@@ -89,14 +99,19 @@ class StreamDecoder:
     def end_of_stream(self) -> None:
         """Tell the stream decoder that no more bytes come.
 
-        The method does not decode messages and does not change the stream
-        decoder. Complete messages that the caller did not read stay in the
-        buffer.
+        The method ends the stream, but it does not decode messages.
+        Complete messages that the caller did not read stay in the
+        buffer. The caller can still read them with :meth:`get_messages`.
 
         Raises:
             WireEncodingError: If the bytes after the last complete message
                 are part of a message.
+            RuntimeError: If the caller already called this method.
         """
+        if self._stream_ended:
+            raise RuntimeError("end_of_stream() after end_of_stream()")
+
+        self._stream_ended = True
         position = self._offset
         while (message_end := self._find_message_end(position)) is not None:
             position = message_end
