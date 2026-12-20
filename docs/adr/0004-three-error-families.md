@@ -21,6 +21,7 @@ tuskpy has three error families. Each family lives in the package where its erro
   - `commit()` and `rollback()` give `NotSupportedError`.
 - Message text: lowercase, no period, the bad value last with `!r`, for example `transaction status must be 1 byte: 'IT'`. A type byte shows as a character: `unknown message type: 'c'`. The text uses the PostgreSQL field name in words, not the Python attribute name.
 - A caller bug in `tuskpy.protocol` or the server, for example a call in the wrong order, raises the Python built-in `RuntimeError`. It is not in one of the three families. The bytes and the SQL can be correct, and only a change to the calling code fixes the bug. Example: `StreamDecoder.feed()` after `end_of_stream()` raises `RuntimeError("feed() after end_of_stream()")` (issue #41). This rule does not change the `InterfaceError` rule above. `InterfaceError` is a PEP 249 rule at the public boundary of the tuskpy API.
+- Incomplete bytes are a **wire encoding error**, not a caller bug, also when the caller gives them to `decode` or `decode_startup`. The bytes cannot become a **protocol message**. The **wire encoding** cannot tell a caller that slices the bytes wrong from a peer that sends a wrong length (issue #44).
 
 ## Considered options
 
@@ -32,6 +33,7 @@ tuskpy has three error families. Each family lives in the package where its erro
 - **`WireEncodingError` for a caller bug.** Rejected. A **wire encoding error** means that bytes cannot become a **protocol message**, or back. After a caller bug, the bytes can be correct. The **backend** logs a **wire encoding error** at the end of the stream as a **frontend** problem, so a **backend** bug then looks like a bad **frontend**.
 - **A new class for a caller bug, for example `StreamClosedError`.** Rejected. No caller catches it. The only fix is to change the calling code. We add a class only when a caller must handle one case alone.
 - **`ValueError` for a caller bug.** Rejected. The argument is not the problem. The state of the object is the problem, and `RuntimeError` is the Python class for that.
+- **`RuntimeError` for `decode` with incomplete bytes.** Rejected. `TuskpyEncoding` has no state, so the state of the object is not the problem. The same bytes can come from a bad peer.
 - **Only `ProgrammingError` and `NotSupportedError` in the tuskpy API.** Rejected. The module then does not follow PEP 249, and the dialect can break.
 
 ## Consequences
