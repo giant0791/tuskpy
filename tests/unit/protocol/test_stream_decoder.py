@@ -301,3 +301,39 @@ def test_end_of_stream_rejects_a_cut_message_after_messages_that_are_not_read(
         match=rf"^stream ends inside a message: {len(part)} bytes left$",
     ):
         decoder.end_of_stream()
+
+
+@pytest.mark.parametrize(
+    "length",
+    [
+        pytest.param(-1, id="negative"),
+        pytest.param(0, id="zero"),
+        pytest.param(7, id="7"),
+    ],
+)
+def test_end_of_stream_rejects_a_startup_message_length_below_8(length: int):
+    decoder = StreamDecoder()
+    decoder.feed(length.to_bytes(4, "big", signed=True) + STARTUP_MESSAGE_BYTES[4:])
+
+    with pytest.raises(
+        WireEncodingError, match=rf"^StartupMessage length is below 8: {length}$"
+    ):
+        decoder.end_of_stream()
+
+
+def test_end_of_stream_rejects_a_typed_message_length_below_4():
+    decoder = StreamDecoder()
+    decoder.feed(STARTUP_MESSAGE_BYTES + LENGTH_BELOW_4_BYTES)
+
+    with pytest.raises(
+        WireEncodingError, match=r"^Query message length is below 4: 3$"
+    ):
+        decoder.end_of_stream()
+
+
+def test_end_of_stream_rejects_an_unknown_type_byte():
+    decoder = StreamDecoder()
+    decoder.feed(STARTUP_MESSAGE_BYTES + UNKNOWN_TYPE_BYTES)
+
+    with pytest.raises(WireEncodingError, match=r"^unknown message type: 'p'$"):
+        decoder.end_of_stream()
