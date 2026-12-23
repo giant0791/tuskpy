@@ -1662,3 +1662,21 @@ def test_startup_message_with_a_length_above_10004_does_not_decode(data, length)
         match=re.escape(f"StartupMessage length is above 10004: {length}"),
     ):
         encoding.decode_startup(data)
+
+
+def test_query_with_an_incomplete_header_does_not_decode():
+    encoding = TuskpyEncoding()
+    data = bytes.fromhex("51 0000")
+    error_text = "Query message header is incomplete: 2 bytes missing"
+
+    with pytest.raises(WireEncodingError, match=f"^{re.escape(error_text)}$"):
+        encoding.decode(data)
+
+
+def test_data_row_with_an_incomplete_message_does_not_decode():
+    encoding = TuskpyEncoding()
+    data = bytes.fromhex("44 00000006 01")
+    error_text = "DataRow message is incomplete: 1 bytes missing"
+
+    with pytest.raises(WireEncodingError, match=f"^{re.escape(error_text)}$"):
+        encoding.decode(data)
