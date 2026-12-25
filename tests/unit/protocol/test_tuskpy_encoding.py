@@ -1685,3 +1685,30 @@ def test_incomplete_bytes_do_not_decode(data, error_text):
 
     with pytest.raises(WireEncodingError, match=f"^{re.escape(error_text)}$"):
         encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "error_text"),
+    [
+        pytest.param(
+            bytes.fromhex("0000"),
+            "StartupMessage header is incomplete: 2 bytes missing",
+            id="cut-header",
+        ),
+        pytest.param(
+            bytes.fromhex("00000008"),
+            "StartupMessage is incomplete: 4 bytes missing",
+            id="cut-message",
+        ),
+        pytest.param(
+            bytes.fromhex("000000080003"),
+            "StartupMessage is incomplete: 2 bytes missing",
+            id="cut-protocol-version",
+        ),
+    ],
+)
+def test_incomplete_startup_bytes_do_not_decode(data, error_text):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(WireEncodingError, match=f"^{re.escape(error_text)}$"):
+        encoding.decode_startup(data)

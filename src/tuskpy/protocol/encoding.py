@@ -779,6 +779,11 @@ class TuskpyEncoding:
                 name or value has no terminator or is not UTF-8, or the
                 parameter list ends before the message end.
         """
+        if len(data) < LENGTH_FIELD_SIZE:
+            raise _incomplete_error(
+                "StartupMessage header", LENGTH_FIELD_SIZE - len(data)
+            )
+
         (message_end,) = struct.unpack_from("!i", data)
         raise_if_invalid_length(
             StartupMessage.__name__,
@@ -786,6 +791,9 @@ class TuskpyEncoding:
             minimum=MIN_STARTUP_MESSAGE_LENGTH,
             maximum=MAX_STARTUP_MESSAGE_LENGTH,
         )
+        if message_end > len(data):
+            raise _incomplete_error("StartupMessage", message_end - len(data))
+
         offset = LENGTH_FIELD_SIZE
         (protocol_version,) = struct.unpack_from("!i", data, offset)
         # the most significant 16 bits contain the major version
