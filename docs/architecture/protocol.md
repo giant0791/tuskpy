@@ -18,6 +18,47 @@ Each message, except `StartupMessage`, starts with a header of 5 bytes:
 
 So a message has `1 + length` bytes. A message with no payload (`Terminate`) has the length 4.
 
+### Incomplete bytes
+
+`decode` and `decode_startup` take the bytes of one complete message. If the bytes end too early, both raise a `WireEncodingError`, never a Python error such as `struct.error`. See [ADR 0004](../adr/0004-three-error-families.md).
+
+The error text is `<subject> is incomplete: <n> bytes missing`. If the header is incomplete, `<n>` counts only the missing bytes of the header, because the length is not known yet.
+
+| Function | Bytes (hex) | Error text |
+|---|---|---|
+| `decode` | (empty) | `message header is incomplete: 5 bytes missing` |
+| `decode` | `51 00 00` | `Query message header is incomplete: 2 bytes missing` |
+| `decode` | `44 00 00 00 06 01` | `DataRow message is incomplete: 1 bytes missing` |
+| `decode_startup` | `00 00` | `StartupMessage header is incomplete: 2 bytes missing` |
+| `decode_startup` | `00 00 00 08` | `StartupMessage is incomplete: 4 bytes missing` |
+
+The functions check the bytes in this order and raise the first error that they find:
+
+1. The type byte. Only `decode` does this check, because a `StartupMessage` has no type byte (see [The startup phase](#the-startup-phase)).
+2. The header is complete: 5 bytes for `decode`, 4 bytes for `decode_startup`.
+3. The length is in its limits.
+4. The message is complete: `1 + length` bytes for `decode`, `length` bytes for `decode_startup`.
+
+The **stream decoder** is different. It takes chunks of any size, so incomplete bytes are not an error before the end of the stream (see [The stream decoder](#the-stream-decoder)).
+
+```pycon
+>>> from tuskpy.protocol import TuskpyEncoding
+>>> encoding = TuskpyEncoding()
+>>> encoding.decode(bytes.fromhex("51 00 00"))
+Traceback (most recent call last):
+    ...
+tuskpy.protocol.errors.WireEncodingError: Query message header is incomplete: 2 bytes missing
+>>> encoding.decode(bytes.fromhex("44 00 00 00 06 01"))
+Traceback (most recent call last):
+    ...
+tuskpy.protocol.errors.WireEncodingError: DataRow message is incomplete: 1 bytes missing
+>>> encoding.decode_startup(bytes.fromhex("00 00 00 08"))
+Traceback (most recent call last):
+    ...
+tuskpy.protocol.errors.WireEncodingError: StartupMessage is incomplete: 4 bytes missing
+
+```
+
 ### The startup phase
 
 `StartupMessage` has no type byte. Its header is the Int32 length only, which counts itself. The **frontend** and the **backend** both know the **startup phase**, so `encode_startup` and `decode_startup` handle this message, not `encode` and `decode`. See [ADR 0005](../adr/0005-startup-phase-has-its-own-entry-points.md).
