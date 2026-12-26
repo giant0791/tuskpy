@@ -1,3 +1,5 @@
+from itertools import pairwise
+
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
@@ -12,6 +14,7 @@ from tuskpy.protocol import (
     ReadyForQuery,
     RowDescription,
     StartupMessage,
+    StreamDecoder,
     Terminate,
     WireEncodingError,
 )
@@ -187,3 +190,26 @@ def test_any_strict_prefix_of_a_startup_message_does_not_decode(message, data):
 
     with pytest.raises(WireEncodingError, match="is incomplete"):
         encoding.decode_startup(message_bytes[:prefix_size])
+
+
+@given(startup_messages(), st.lists(typed_messages()), st.data())
+def test_stream_decoder_gives_the_same_messages_for_any_split(startup, typed, data):
+    encoding = TuskpyEncoding()
+    typed_messages_bytes = b"".join(encoding.encode(m) for m in typed)
+    stream = encoding.encode_startup(startup) + typed_messages_bytes
+    decoder = StreamDecoder()
+    # split_positions say where to cut
+    split_positions = sorted(
+        data.draw(st.lists(st.integers(min_value=0, max_value=len(stream))))
+    )
+    # bounds say where each chunk starts and ends.
+    # They must always cover the full stream.
+    bounds = [0, *split_positions, len(stream)]
+
+    messages = []
+    for start, end in pairwise(bounds):
+        decoder.feed(stream[start:end])
+        messages.extend(decoder.get_messages())
+    decoder.end_of_stream()
+
+    assert messages == [startup, *typed]
