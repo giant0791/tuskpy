@@ -1,3 +1,4 @@
+import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
@@ -12,6 +13,7 @@ from tuskpy.protocol import (
     RowDescription,
     StartupMessage,
     Terminate,
+    WireEncodingError,
 )
 from tuskpy.protocol.encoding import (
     MAJOR_VERSION_SUPPORTED,
@@ -165,3 +167,23 @@ def test_any_startup_message_survives_a_round_trip(message):
     decoded = encoding.decode_startup(encoding.encode_startup(message))
 
     assert decoded == message
+
+
+@given(typed_messages(), st.data())
+def test_any_strict_prefix_of_a_typed_message_does_not_decode(message, data):
+    encoding = TuskpyEncoding()
+    message_bytes = encoding.encode(message)
+    prefix_size = data.draw(st.integers(min_value=0, max_value=len(message_bytes) - 1))
+
+    with pytest.raises(WireEncodingError, match="is incomplete"):
+        encoding.decode(message_bytes[:prefix_size])
+
+
+@given(startup_messages(), st.data())
+def test_any_strict_prefix_of_a_startup_message_does_not_decode(message, data):
+    encoding = TuskpyEncoding()
+    message_bytes = encoding.encode_startup(message)
+    prefix_size = data.draw(st.integers(min_value=0, max_value=len(message_bytes) - 1))
+
+    with pytest.raises(WireEncodingError, match="is incomplete"):
+        encoding.decode_startup(message_bytes[:prefix_size])

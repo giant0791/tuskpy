@@ -1662,3 +1662,63 @@ def test_startup_message_with_a_length_above_10004_does_not_decode(data, length)
         match=re.escape(f"StartupMessage length is above 10004: {length}"),
     ):
         encoding.decode_startup(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "error_text"),
+    [
+        pytest.param(b"", "message header is incomplete: 5 bytes missing", id="empty"),
+        pytest.param(
+            bytes.fromhex("51 0000"),
+            "Query message header is incomplete: 2 bytes missing",
+            id="cut-header",
+        ),
+        pytest.param(
+            bytes.fromhex("44 00000006 01"),
+            "DataRow message is incomplete: 1 bytes missing",
+            id="cut-message",
+        ),
+    ],
+)
+def test_incomplete_bytes_do_not_decode(data, error_text):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(WireEncodingError, match=f"^{re.escape(error_text)}$"):
+        encoding.decode(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "error_text"),
+    [
+        pytest.param(
+            bytes.fromhex("0000"),
+            "StartupMessage header is incomplete: 2 bytes missing",
+            id="cut-header",
+        ),
+        pytest.param(
+            bytes.fromhex("00000008"),
+            "StartupMessage is incomplete: 4 bytes missing",
+            id="cut-message",
+        ),
+        pytest.param(
+            bytes.fromhex("000000080003"),
+            "StartupMessage is incomplete: 2 bytes missing",
+            id="cut-protocol-version",
+        ),
+        pytest.param(
+            bytes.fromhex("00000008000300"),
+            "StartupMessage is incomplete: 1 bytes missing",
+            id="cut-message-by-one-byte",
+        ),
+        pytest.param(
+            bytes.fromhex("000000"),
+            "StartupMessage header is incomplete: 1 bytes missing",
+            id="cut-header-by-one-byte",
+        ),
+    ],
+)
+def test_incomplete_startup_bytes_do_not_decode(data, error_text):
+    encoding = TuskpyEncoding()
+
+    with pytest.raises(WireEncodingError, match=f"^{re.escape(error_text)}$"):
+        encoding.decode_startup(data)

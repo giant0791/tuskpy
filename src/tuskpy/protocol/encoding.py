@@ -193,6 +193,11 @@ def raise_if_invalid_length(
         raise WireEncodingError(f"{subject} length is above {maximum}: {length}")
 
 
+def _incomplete_error(subject: str, bytes_missing: int) -> WireEncodingError:
+    """Make the error for bytes that end before the end of ``subject``."""
+    return WireEncodingError(f"{subject} is incomplete: {bytes_missing} bytes missing")
+
+
 def unpack_header_from(data: bytes, offset: int = 0) -> tuple[MessageType, int]:
     """Read and check the header of one typed message.
 
@@ -205,18 +210,29 @@ def unpack_header_from(data: bytes, offset: int = 0) -> tuple[MessageType, int]:
             is 0.
 
     Raises:
-        WireEncodingError: If the type byte is unknown, or if the length
-            field is below 4.
+        WireEncodingError: If the type byte is unknown, if the header is
+            incomplete, or if the length field is below 4.
 
     Returns:
         tuple[MessageType, int]: The message type and the value of the length
         field.
     """
-    type_as_int, length = struct.unpack_from("!Bi", data, offset)
+    if offset >= len(data):
+        raise _incomplete_error("message header", HEADER_SIZE)
+
+    (type_as_int,) = struct.unpack_from("!B", data, offset)
     if type_as_int not in MessageType:
         raise WireEncodingError(f"unknown message type: {chr(type_as_int)!r}")
 
     message_type = MessageType(type_as_int)
+    length_field_start = offset + TYPE_BYTE_SIZE
+    bytes_missing = LENGTH_FIELD_SIZE - (len(data) - length_field_start)
+    if bytes_missing > 0:
+        raise _incomplete_error(
+            f"{message_type.type_name} message header", bytes_missing
+        )
+
+    (length,) = struct.unpack_from("!i", data, length_field_start)
     raise_if_invalid_length(
         f"{message_type.type_name} message", length, minimum=LENGTH_FIELD_SIZE
     )
@@ -653,9 +669,17 @@ class TuskpyEncoding:
                 count does not agree with the data, or an ErrorResponse has no
                 S, V, C, or M field. decode checks the type byte before the
                 length field.
+
+                The bytes are incomplete if they end before the header ends
+                (5 bytes) or before the message ends (1 + length bytes).
+                decode checks the type byte, then the header, then the
+                message.
         """
         message_type, length = unpack_header_from(data)
         message_end = TYPE_BYTE_SIZE + length
+        bytes_missing = message_end - len(data)
+        if bytes_missing > 0:
+            raise _incomplete_error(f"{message_type.type_name} message", bytes_missing)
 
         if message_type is MessageType.AUTHENTICATION_OK:
             code = _unpack_only_field_from(
@@ -754,7 +778,17 @@ class TuskpyEncoding:
                 the structure of a StartupMessage. For example, a parameter
                 name or value has no terminator or is not UTF-8, or the
                 parameter list ends before the message end.
+
+                The bytes are incomplete if they end before the header ends
+                (4 bytes, only the length field) or before the message ends
+                (length bytes). decode_startup checks the header, then the
+                limits of the length field, then the message.
         """
+        if len(data) < LENGTH_FIELD_SIZE:
+            raise _incomplete_error(
+                "StartupMessage header", LENGTH_FIELD_SIZE - len(data)
+            )
+
         (message_end,) = struct.unpack_from("!i", data)
         raise_if_invalid_length(
             StartupMessage.__name__,
@@ -762,6 +796,9 @@ class TuskpyEncoding:
             minimum=MIN_STARTUP_MESSAGE_LENGTH,
             maximum=MAX_STARTUP_MESSAGE_LENGTH,
         )
+        if message_end > len(data):
+            raise _incomplete_error("StartupMessage", message_end - len(data))
+
         offset = LENGTH_FIELD_SIZE
         (protocol_version,) = struct.unpack_from("!i", data, offset)
         # the most significant 16 bits contain the major version
