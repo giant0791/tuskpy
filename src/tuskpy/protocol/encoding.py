@@ -778,6 +778,11 @@ class TuskpyEncoding:
                 the structure of a StartupMessage. For example, a parameter
                 name or value has no terminator or is not UTF-8, or the
                 parameter list ends before the message end.
+
+                The bytes are incomplete if they end before the header ends
+                (4 bytes, only the length field) or before the message ends
+                (length bytes). decode_startup checks the header, then the
+                limits of the length field, then the message.
         """
         if len(data) < LENGTH_FIELD_SIZE:
             raise _incomplete_error(
