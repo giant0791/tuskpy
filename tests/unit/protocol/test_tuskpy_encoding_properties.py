@@ -177,3 +177,13 @@ def test_any_strict_prefix_of_a_typed_message_does_not_decode(message, data):
 
     with pytest.raises(WireEncodingError, match="is incomplete"):
         encoding.decode(message_bytes[:prefix_size])
+
+
+@given(startup_messages(), st.data())
+def test_any_strict_prefix_of_a_startup_message_does_not_decode(message, data):
+    encoding = TuskpyEncoding()
+    message_bytes = encoding.encode_startup(message)
+    prefix_size = data.draw(st.integers(min_value=0, max_value=len(message_bytes) - 1))
+
+    with pytest.raises(WireEncodingError, match="is incomplete"):
+        encoding.decode_startup(message_bytes[:prefix_size])

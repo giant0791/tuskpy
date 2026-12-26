@@ -1705,6 +1705,16 @@ def test_incomplete_bytes_do_not_decode(data, error_text):
             "StartupMessage is incomplete: 2 bytes missing",
             id="cut-protocol-version",
         ),
+        pytest.param(
+            bytes.fromhex("00000008000300"),
+            "StartupMessage is incomplete: 1 bytes missing",
+            id="cut-message-by-one-byte",
+        ),
+        pytest.param(
+            bytes.fromhex("000000"),
+            "StartupMessage header is incomplete: 1 bytes missing",
+            id="cut-header-by-one-byte",
+        ),
     ],
 )
 def test_incomplete_startup_bytes_do_not_decode(data, error_text):
