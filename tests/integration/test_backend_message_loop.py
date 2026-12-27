@@ -59,3 +59,21 @@ def test_backend_rejects_a_query_and_is_ready_for_the_next_query():
     error, ready = query_replies
     assert (error.severity, error.code) == ("ERROR", "0A000")
     assert ready == ReadyForQuery("I")
+
+
+def test_backend_answers_a_second_query_after_an_error_response():
+    # Arrange
+    first_query = ENCODING.encode(Query("SELECT 1"))
+    second_query = ENCODING.encode(Query("SELECT 2"))
+
+    # Act
+    replies = get_replies(STARTUP_BYTES + first_query + second_query)
+
+    # Assert
+    query_replies = replies[2:]
+    assert [type(reply) for reply in query_replies] == [
+        ErrorResponse,
+        ReadyForQuery,
+        ErrorResponse,
+        ReadyForQuery,
+    ]
