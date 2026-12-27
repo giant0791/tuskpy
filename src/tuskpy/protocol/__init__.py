@@ -1,6 +1,6 @@
 """Wire protocol: the protocol messages and the wire encoding."""
 
-from .encoding import TuskpyEncoding
+from .encoding import Message, TuskpyEncoding
 from .errors import WireEncodingError
 from .messages import (
     AuthenticationOk,
@@ -22,6 +22,7 @@ __all__ = [
     "DataRow",
     "ErrorResponse",
     "FieldDescription",
+    "Message",
     "Query",
     "ReadyForQuery",
     "RowDescription",

@@ -1,7 +1,10 @@
 import socket
+import struct
 
 from tuskpy.protocol import (
     AuthenticationOk,
+    ErrorResponse,
+    Query,
     ReadyForQuery,
     StartupMessage,
     TuskpyEncoding,
@@ -9,26 +12,50 @@ from tuskpy.protocol import (
 from tuskpy.server.backend import serve_connection
 
 SOCKET_TIMEOUT_SECONDS = 2
+ENCODING = TuskpyEncoding()
+STARTUP_BYTES = ENCODING.encode_startup(
+    StartupMessage(196608, (("user", "alice"),)),
+)
 
 
-def test_backend_answers_a_startup_message_and_is_ready_for_a_query():
-    # Arrange
-    encoding = TuskpyEncoding()
-    startup_message = StartupMessage(196608, (("user", "alice"),))
+def get_replies(frontend_bytes):
+    """Serve one connection and return the messages that the backend sends."""
     frontend_socket, backend_socket = socket.socketpair()
     with frontend_socket, backend_socket:
         frontend_socket.settimeout(SOCKET_TIMEOUT_SECONDS)
         backend_socket.settimeout(SOCKET_TIMEOUT_SECONDS)
-        frontend_socket.sendall(encoding.encode_startup(startup_message))
+        frontend_socket.sendall(frontend_bytes)
         frontend_socket.shutdown(socket.SHUT_WR)
-
-        # Act
         serve_connection(backend_socket)
         backend_socket.close()
         with frontend_socket.makefile("rb") as reader:
-            replies = reader.read()
+            reply_bytes = reader.read()
+
+    replies = []
+    while reply_bytes:
+        # one type byte, then a length that counts itself and the payload
+        (length,) = struct.unpack_from("!i", reply_bytes, 1)
+        replies.append(ENCODING.decode(reply_bytes[: 1 + length]))
+        reply_bytes = reply_bytes[1 + length :]
+    return replies
+
+
+def test_backend_answers_a_startup_message_and_is_ready_for_a_query():
+    replies = get_replies(STARTUP_BYTES)
+
+    assert replies == [AuthenticationOk(), ReadyForQuery("I")]
+
+
+def test_backend_rejects_a_query_and_is_ready_for_the_next_query():
+    # Arrange
+    query_bytes = ENCODING.encode(Query("SELECT 1"))
+
+    # Act
+    replies = get_replies(STARTUP_BYTES + query_bytes)
 
     # Assert
-    assert replies == (
-        encoding.encode(AuthenticationOk()) + encoding.encode(ReadyForQuery("I"))
-    )
+    query_replies = replies[2:]
+    assert [type(reply) for reply in query_replies] == [ErrorResponse, ReadyForQuery]
+    error, ready = query_replies
+    assert (error.severity, error.code) == ("ERROR", "0A000")
+    assert ready == ReadyForQuery("I")
