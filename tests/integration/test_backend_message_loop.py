@@ -98,3 +98,16 @@ def test_backend_stops_after_a_terminate_while_the_frontend_socket_is_open():
         backend_socket.close()
         with frontend_socket.makefile("rb") as reader:
             assert reader.read() == startup_replies
+
+
+def test_backend_logs_a_startup_message_that_is_cut_short_and_stops(caplog):
+    # Arrange
+    caplog.set_level("DEBUG")  # the test accepts each log level
+    cut_startup_bytes = STARTUP_BYTES[:-1]
+
+    # Act: the frontend disconnects before it sends the last byte
+    replies = get_replies(cut_startup_bytes)
+
+    # Assert
+    assert replies == []
+    assert "stream ends inside a message" in caplog.text

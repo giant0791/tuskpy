@@ -1,5 +1,6 @@
 """Backend: the message loop that serves one connection."""
 
+import logging
 import socket
 
 from tuskpy.protocol import (
@@ -12,7 +13,10 @@ from tuskpy.protocol import (
     StreamDecoder,
     Terminate,
     TuskpyEncoding,
+    WireEncodingError,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _handle(message: StartupMessage | Message) -> bytes:
@@ -54,4 +58,8 @@ def serve_connection(connection: socket.socket) -> None:
                 return
             response_bytes = _handle(message)
             connection.sendall(response_bytes)
-    decoder.end_of_stream()
+
+    try:
+        decoder.end_of_stream()
+    except WireEncodingError as err:
+        logger.warning("frontend disconnected before the end of a message: %s", err)
