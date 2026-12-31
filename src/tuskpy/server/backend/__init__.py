@@ -51,19 +51,22 @@ def _handle(message: StartupMessage | Message) -> bytes:
 def serve_connection(connection: socket.socket) -> None:
     """Provide the backend loop to serve a connection initiated by the frontend."""
     decoder = StreamDecoder()
-    while data := connection.recv(1024):
-        decoder.feed(data)
-        for message in decoder.get_messages():
-            if isinstance(message, Terminate):
-                return
-            response_bytes = _handle(message)
-            try:
+    try:
+        while data := connection.recv(1024):
+            decoder.feed(data)
+            for message in decoder.get_messages():
+                if isinstance(message, Terminate):
+                    return
+                response_bytes = _handle(message)
                 connection.sendall(response_bytes)
-            except BrokenPipeError as err:
-                logger.warning(
-                    "frontend disconnected before it received the reply: %s", err
-                )
-                return
+
+    except ConnectionResetError as err:
+        logger.warning("frontend disconnected before it read all replies: %s", err)
+        return
+
+    except BrokenPipeError as err:
+        logger.warning("frontend disconnected before it received the reply: %s", err)
+        return
 
     try:
         decoder.end_of_stream()

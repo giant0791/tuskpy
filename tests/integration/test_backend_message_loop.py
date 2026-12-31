@@ -130,3 +130,22 @@ def test_backend_stops_when_the_frontend_closes_its_socket_before_the_reply(capl
     # Assert
     assert len(caplog.messages) == 1
     assert "frontend disconnected" in caplog.text
+
+
+def test_backend_stops_when_the_frontend_closes_its_socket_with_an_unread_reply(caplog):
+    # Arrange
+    caplog.set_level("DEBUG")  # the test accepts each log level
+    frontend_socket, backend_socket = socket.socketpair()
+    with frontend_socket, backend_socket:
+        backend_socket.settimeout(SOCKET_TIMEOUT_SECONDS)
+        # the test sends the reply itself, so that it is unread at the close
+        backend_socket.sendall(ENCODING.encode(ReadyForQuery("I")))
+        frontend_socket.sendall(STARTUP_BYTES[:-1])
+        frontend_socket.close()
+
+        # Act: an error that leaves serve_connection fails the test here
+        serve_connection(backend_socket)
+
+    # Assert
+    assert len(caplog.messages) == 1
+    assert "frontend disconnected" in caplog.text
