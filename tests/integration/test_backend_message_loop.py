@@ -7,6 +7,7 @@ from tuskpy.protocol import (
     Query,
     ReadyForQuery,
     StartupMessage,
+    Terminate,
     TuskpyEncoding,
 )
 from tuskpy.server.backend import serve_connection
@@ -77,3 +78,23 @@ def test_backend_answers_a_second_query_after_an_error_response():
         ErrorResponse,
         ReadyForQuery,
     ]
+
+
+def test_backend_stops_after_a_terminate_while_the_frontend_socket_is_open():
+    # Arrange
+    startup_replies = ENCODING.encode(AuthenticationOk()) + ENCODING.encode(
+        ReadyForQuery("I")
+    )
+    frontend_socket, backend_socket = socket.socketpair()
+    with frontend_socket, backend_socket:
+        frontend_socket.settimeout(SOCKET_TIMEOUT_SECONDS)
+        backend_socket.settimeout(SOCKET_TIMEOUT_SECONDS)
+        frontend_socket.sendall(STARTUP_BYTES + ENCODING.encode(Terminate()))
+
+        # Act: a backend that waits for more bytes raises a TimeoutError here
+        serve_connection(backend_socket)
+
+        # Assert
+        backend_socket.close()
+        with frontend_socket.makefile("rb") as reader:
+            assert reader.read() == startup_replies

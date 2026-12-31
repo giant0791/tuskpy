@@ -10,6 +10,7 @@ from tuskpy.protocol import (
     ReadyForQuery,
     StartupMessage,
     StreamDecoder,
+    Terminate,
     TuskpyEncoding,
 )
 
@@ -49,6 +50,8 @@ def serve_connection(connection: socket.socket) -> None:
     while data := connection.recv(1024):
         decoder.feed(data)
         for message in decoder.get_messages():
+            if isinstance(message, Terminate):
+                return
             response_bytes = _handle(message)
             connection.sendall(response_bytes)
     decoder.end_of_stream()
