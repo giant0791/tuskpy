@@ -57,7 +57,13 @@ def serve_connection(connection: socket.socket) -> None:
             if isinstance(message, Terminate):
                 return
             response_bytes = _handle(message)
-            connection.sendall(response_bytes)
+            try:
+                connection.sendall(response_bytes)
+            except BrokenPipeError as err:
+                logger.warning(
+                    "frontend disconnected before it received the reply: %s", err
+                )
+                return
 
     try:
         decoder.end_of_stream()

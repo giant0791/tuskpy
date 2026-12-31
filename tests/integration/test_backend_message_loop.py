@@ -111,3 +111,22 @@ def test_backend_logs_a_startup_message_that_is_cut_short_and_stops(caplog):
     # Assert
     assert replies == []
     assert "stream ends inside a message" in caplog.text
+
+
+def test_backend_stops_when_the_frontend_closes_its_socket_before_the_reply(caplog):
+    # Arrange
+    caplog.set_level("DEBUG")  # the test accepts each log level
+    # a backend that does not stop finds the cut Query and logs a second time
+    cut_query_bytes = ENCODING.encode(Query("SELECT 1"))[:-1]
+    frontend_socket, backend_socket = socket.socketpair()
+    with frontend_socket, backend_socket:
+        backend_socket.settimeout(SOCKET_TIMEOUT_SECONDS)
+        frontend_socket.sendall(STARTUP_BYTES + cut_query_bytes)
+        frontend_socket.close()
+
+        # Act: an error that leaves serve_connection fails the test here
+        serve_connection(backend_socket)
+
+    # Assert
+    assert len(caplog.messages) == 1
+    assert "frontend disconnected" in caplog.text
