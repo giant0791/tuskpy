@@ -67,7 +67,13 @@ def serve_connection(connection: socket.socket) -> None:
         response = ErrorResponse(
             localized_severity="FATAL", severity="FATAL", code="08P01", message=str(err)
         )
-        connection.sendall(encoding.encode(response))
+        try:
+            connection.sendall(encoding.encode(response))
+        except BrokenPipeError:
+            logger.warning(
+                "frontend disconnected before it received the fatal ErrorResponse: %s",
+                err,
+            )
         return
 
     except ConnectionResetError as err:

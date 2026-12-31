@@ -172,3 +172,22 @@ def test_backend_answers_undecodable_bytes_with_a_fatal_error_and_stops(caplog):
     assert (error.severity, error.code) == ("FATAL", "08P01")
     assert "unknown message type" in error.message
     assert "frontend disconnected" not in caplog.text
+
+
+def test_backend_stops_when_the_frontend_closes_its_socket_before_a_fatal_error(caplog):
+    # Arrange
+    caplog.set_level("DEBUG")  # the test accepts each log level
+    # a StartupMessage length counts itself and the version, so 3 is too short
+    bad_startup_bytes = struct.pack("!i", 3)
+    frontend_socket, backend_socket = socket.socketpair()
+    with frontend_socket, backend_socket:
+        backend_socket.settimeout(SOCKET_TIMEOUT_SECONDS)
+        frontend_socket.sendall(bad_startup_bytes)
+        frontend_socket.close()
+
+        # Act: an error that leaves serve_connection fails the test here
+        serve_connection(backend_socket)
+
+    # Assert
+    assert len(caplog.messages) == 1
+    assert "frontend disconnected" in caplog.text
