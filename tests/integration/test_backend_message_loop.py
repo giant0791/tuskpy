@@ -19,14 +19,19 @@ STARTUP_BYTES = ENCODING.encode_startup(
 )
 
 
-def get_replies(frontend_bytes):
-    """Serve one connection and return the messages that the backend sends."""
+def get_replies(frontend_bytes, *, frontend_stays_open=False):
+    """Serve one connection and return the messages that the backend sends.
+
+    With frontend_stays_open, a backend that waits for more bytes raises a
+    TimeoutError.
+    """
     frontend_socket, backend_socket = socket.socketpair()
     with frontend_socket, backend_socket:
         frontend_socket.settimeout(SOCKET_TIMEOUT_SECONDS)
         backend_socket.settimeout(SOCKET_TIMEOUT_SECONDS)
         frontend_socket.sendall(frontend_bytes)
-        frontend_socket.shutdown(socket.SHUT_WR)
+        if not frontend_stays_open:
+            frontend_socket.shutdown(socket.SHUT_WR)
         serve_connection(backend_socket)
         backend_socket.close()
         with frontend_socket.makefile("rb") as reader:
@@ -149,3 +154,21 @@ def test_backend_stops_when_the_frontend_closes_its_socket_with_an_unread_reply(
     # Assert
     assert len(caplog.messages) == 1
     assert "frontend disconnected" in caplog.text
+
+
+def test_backend_answers_undecodable_bytes_with_a_fatal_error_and_stops(caplog):
+    # Arrange
+    caplog.set_level("DEBUG")  # the test accepts each log level
+    # "!" is not the type byte of a message, but the length is valid
+    bad_bytes = struct.pack("!ci", b"!", 4)
+
+    # Act
+    replies = get_replies(STARTUP_BYTES + bad_bytes, frontend_stays_open=True)
+
+    # Assert
+    assert replies[:2] == [AuthenticationOk(), ReadyForQuery("I")]
+    assert [type(reply) for reply in replies[2:]] == [ErrorResponse]
+    error = replies[2]
+    assert (error.severity, error.code) == ("FATAL", "08P01")
+    assert "unknown message type" in error.message
+    assert "frontend disconnected" not in caplog.text

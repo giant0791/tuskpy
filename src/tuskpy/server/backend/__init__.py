@@ -60,6 +60,16 @@ def serve_connection(connection: socket.socket) -> None:
                 response_bytes = _handle(message)
                 connection.sendall(response_bytes)
 
+    except WireEncodingError as err:
+        # A wire encoding error is a protocol violation, and thus
+        # a fatal error.
+        encoding = TuskpyEncoding()
+        response = ErrorResponse(
+            localized_severity="FATAL", severity="FATAL", code="08P01", message=str(err)
+        )
+        connection.sendall(encoding.encode(response))
+        return
+
     except ConnectionResetError as err:
         logger.warning("frontend disconnected before it read all replies: %s", err)
         return
