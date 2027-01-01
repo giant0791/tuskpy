@@ -61,15 +61,14 @@ def serve_connection(connection: socket.socket) -> None:
                 connection.sendall(response_bytes)
 
     except WireEncodingError as err:
-        # A wire encoding error is a protocol violation, and thus
-        # a fatal error.
+        # after bad bytes, the stream decoder cannot find the start of the next message
         encoding = TuskpyEncoding()
         response = ErrorResponse(
             localized_severity="FATAL", severity="FATAL", code="08P01", message=str(err)
         )
         try:
             connection.sendall(encoding.encode(response))
-        except BrokenPipeError:
+        except BrokenPipeError, ConnectionResetError:
             logger.warning(
                 "frontend disconnected before it received the fatal ErrorResponse: %s",
                 err,

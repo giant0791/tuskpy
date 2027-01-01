@@ -1,3 +1,4 @@
+import select
 import socket
 import struct
 
@@ -184,6 +185,36 @@ def test_backend_stops_when_the_frontend_closes_its_socket_before_a_fatal_error(
         backend_socket.settimeout(SOCKET_TIMEOUT_SECONDS)
         frontend_socket.sendall(bad_startup_bytes)
         frontend_socket.close()
+
+        # Act: an error that leaves serve_connection fails the test here
+        serve_connection(backend_socket)
+
+    # Assert
+    assert len(caplog.messages) == 1
+    assert "frontend disconnected" in caplog.text
+
+
+def test_backend_stops_when_the_frontend_resets_tcp_before_a_fatal_error(caplog):
+    # Arrange
+    caplog.set_level("DEBUG")  # the test accepts each log level
+    # a StartupMessage length counts itself and the version, so 3 is too short
+    bad_startup_bytes = struct.pack("!i", 3)
+    # only TCP gives a reset here: a socket pair gives a broken pipe
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        frontend_socket = socket.create_connection(
+            listener.getsockname(), timeout=SOCKET_TIMEOUT_SECONDS
+        )
+        backend_socket, _ = listener.accept()
+    with frontend_socket, backend_socket:
+        backend_socket.settimeout(SOCKET_TIMEOUT_SECONDS)
+        backend_socket.sendall(b"unread reply")
+        frontend_socket.recv(1, socket.MSG_PEEK)  # wait for the reply, do not read it
+        frontend_socket.sendall(bad_startup_bytes)
+        frontend_socket.close()
+        # wait until the reset is at the backend socket
+        poller = select.poll()
+        poller.register(backend_socket, select.POLLERR)
+        assert poller.poll(SOCKET_TIMEOUT_SECONDS * 1000)
 
         # Act: an error that leaves serve_connection fails the test here
         serve_connection(backend_socket)
