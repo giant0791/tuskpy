@@ -19,10 +19,13 @@ from tuskpy.protocol import (
 logger = logging.getLogger(__name__)
 
 
-def _handle(message: StartupMessage | Message) -> bytes:
-    """Construct a reply to the message the frontend sends."""
+def _handle(message: StartupMessage | Message) -> bytes | None:
+    """Construct a reply to the message the frontend sends.
+
+    Return ``None`` for a message that a frontend must not send.
+    """
     encoding = TuskpyEncoding()
-    response_bytes = b""
+    response_bytes = None
     if isinstance(message, StartupMessage):
         response_bytes = b"".join(
             [
@@ -48,6 +51,20 @@ def _handle(message: StartupMessage | Message) -> bytes:
     return response_bytes
 
 
+def _send_fatal_error(connection: socket.socket, error_text: str) -> None:
+    encoding = TuskpyEncoding()
+    response = ErrorResponse(
+        localized_severity="FATAL", severity="FATAL", code="08P01", message=error_text
+    )
+    try:
+        connection.sendall(encoding.encode(response))
+    except BrokenPipeError, ConnectionResetError:
+        logger.warning(
+            "frontend disconnected before it received the fatal ErrorResponse: %s",
+            error_text,
+        )
+
+
 def serve_connection(connection: socket.socket) -> None:
     """Provide the backend loop to serve a connection initiated by the frontend."""
     decoder = StreamDecoder()
@@ -58,21 +75,17 @@ def serve_connection(connection: socket.socket) -> None:
                 if isinstance(message, Terminate):
                     return
                 response_bytes = _handle(message)
+                if response_bytes is None:
+                    _send_fatal_error(
+                        connection,
+                        f"frontend sent backend message: {type(message).__name__}",
+                    )
+                    return
                 connection.sendall(response_bytes)
 
     except WireEncodingError as err:
         # after bad bytes, the stream decoder cannot find the start of the next message
-        encoding = TuskpyEncoding()
-        response = ErrorResponse(
-            localized_severity="FATAL", severity="FATAL", code="08P01", message=str(err)
-        )
-        try:
-            connection.sendall(encoding.encode(response))
-        except BrokenPipeError, ConnectionResetError:
-            logger.warning(
-                "frontend disconnected before it received the fatal ErrorResponse: %s",
-                err,
-            )
+        _send_fatal_error(connection, str(err))
         return
 
     except ConnectionResetError as err:

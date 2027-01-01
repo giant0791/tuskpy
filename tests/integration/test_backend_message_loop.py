@@ -2,11 +2,16 @@ import select
 import socket
 import struct
 
+import pytest
+
 from tuskpy.protocol import (
     AuthenticationOk,
+    CommandComplete,
+    DataRow,
     ErrorResponse,
     Query,
     ReadyForQuery,
+    RowDescription,
     StartupMessage,
     Terminate,
     TuskpyEncoding,
@@ -173,6 +178,37 @@ def test_backend_answers_undecodable_bytes_with_a_fatal_error_and_stops(caplog):
     assert (error.severity, error.code) == ("FATAL", "08P01")
     assert "unknown message type" in error.message
     assert "frontend disconnected" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "backend_message",
+    [
+        pytest.param(AuthenticationOk(), id="AuthenticationOk"),
+        pytest.param(ReadyForQuery("I"), id="ReadyForQuery"),
+        pytest.param(RowDescription(()), id="RowDescription"),
+        pytest.param(DataRow((b"1",)), id="DataRow"),
+        pytest.param(CommandComplete("SELECT 1"), id="CommandComplete"),
+        pytest.param(
+            ErrorResponse("ERROR", "ERROR", "42601", "syntax error"),
+            id="ErrorResponse",
+        ),
+    ],
+)
+def test_backend_answers_a_backend_message_with_a_fatal_error_and_stops(
+    backend_message,
+):
+    # Arrange: the bytes are correct, but a frontend never sends this message
+    message_bytes = ENCODING.encode(backend_message)
+
+    # Act: a backend that waits for more bytes raises a TimeoutError here
+    replies = get_replies(STARTUP_BYTES + message_bytes, frontend_stays_open=True)
+
+    # Assert
+    assert replies[:2] == [AuthenticationOk(), ReadyForQuery("I")]
+    assert [type(reply) for reply in replies[2:]] == [ErrorResponse]
+    error = replies[2]
+    assert (error.severity, error.code) == ("FATAL", "08P01")
+    assert type(backend_message).__name__ in error.message
 
 
 def test_backend_stops_when_the_frontend_closes_its_socket_before_a_fatal_error(caplog):
