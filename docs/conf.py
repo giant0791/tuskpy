@@ -48,6 +48,11 @@ nitpick_ignore = [
     # The SQLAlchemy docs do not document PGDialect, so its inventory has
     # no target for the base class of TuskpyDialect.
     ("py:obj", "sqlalchemy.dialects.postgresql.base.PGDialect"),
+    # sphinx-autoapi documents each protocol message in the module that
+    # defines it (tuskpy.protocol.messages or .encoding). The backend must
+    # import it from tuskpy.protocol (import contract 5).
+    ("py:class", "tuskpy.protocol.Message"),
+    ("py:class", "tuskpy.protocol.StartupMessage"),
 ]
 
 # External URLs that always reject bots. Give a reason for each one.
