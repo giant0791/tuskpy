@@ -110,24 +110,21 @@ def serve_connection(connection: socket.socket) -> None:
             error_code=err.error_code,
             error_text=str(err),
         )
-        return
 
     except WireEncodingError as err:
         # after bad bytes, the stream decoder cannot find the start of the next message
         _send_fatal_error(
             connection, error_code=SqlState.PROTOCOL_VIOLATION, error_text=str(err)
         )
-        return
 
     except ConnectionResetError as err:
         logger.warning("frontend disconnected before it read all replies: %s", err)
-        return
 
     except BrokenPipeError as err:
         logger.warning("frontend disconnected before it received the reply: %s", err)
-        return
 
-    try:
-        decoder.end_of_stream()
-    except WireEncodingError as err:
-        logger.warning("frontend disconnected before the end of a message: %s", err)
+    else:
+        try:
+            decoder.end_of_stream()
+        except WireEncodingError as err:
+            logger.warning("frontend disconnected before the end of a message: %s", err)
