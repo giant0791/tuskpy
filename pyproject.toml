@@ -115,6 +115,7 @@ layers = [
     "wal",
     "storage | shared_memory",
     "types",
+    "errors",
 ]
 
 [[tool.importlinter.contracts]]

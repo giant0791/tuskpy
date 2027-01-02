@@ -15,8 +15,20 @@ from tuskpy.protocol import (
     TuskpyEncoding,
     WireEncodingError,
 )
+from tuskpy.server.backend.errors import WrongStartupMessageError
+from tuskpy.server.errors import SqlState
 
 logger = logging.getLogger(__name__)
+
+
+def _raise_if_startup_message_incorrect(message: StartupMessage) -> None:
+    parameters = dict(message.parameters)
+    user = parameters.get("user")
+    if user is None or user == "":
+        raise WrongStartupMessageError(
+            "frontend sent incorrect StartupMessage: "
+            f"value for parameter 'user' is missing: {message.parameters}"
+        )
 
 
 def _handle(message: StartupMessage | Message) -> bytes | None:
@@ -27,6 +39,7 @@ def _handle(message: StartupMessage | Message) -> bytes | None:
     encoding = TuskpyEncoding()
     response_bytes = None
     if isinstance(message, StartupMessage):
+        _raise_if_startup_message_incorrect(message)
         response_bytes = b"".join(
             [
                 encoding.encode(AuthenticationOk()),
@@ -40,7 +53,7 @@ def _handle(message: StartupMessage | Message) -> bytes | None:
                     ErrorResponse(
                         localized_severity="ERROR",
                         severity="ERROR",
-                        code="0A000",
+                        code=SqlState.FEATURE_NOT_SUPPORTED,
                         message="SQL statements are not supported yet",
                     )
                 ),
@@ -51,10 +64,15 @@ def _handle(message: StartupMessage | Message) -> bytes | None:
     return response_bytes
 
 
-def _send_fatal_error(connection: socket.socket, error_text: str) -> None:
+def _send_fatal_error(
+    connection: socket.socket, error_code: SqlState, error_text: str
+) -> None:
     encoding = TuskpyEncoding()
     response = ErrorResponse(
-        localized_severity="FATAL", severity="FATAL", code="08P01", message=error_text
+        localized_severity="FATAL",
+        severity="FATAL",
+        code=error_code,
+        message=error_text,
     )
     try:
         connection.sendall(encoding.encode(response))
@@ -76,16 +94,28 @@ def serve_connection(connection: socket.socket) -> None:
                     return
                 response_bytes = _handle(message)
                 if response_bytes is None:
+                    text = f"frontend sent backend message: {type(message).__name__}"
                     _send_fatal_error(
                         connection,
-                        f"frontend sent backend message: {type(message).__name__}",
+                        error_code=SqlState.PROTOCOL_VIOLATION,
+                        error_text=text,
                     )
                     return
                 connection.sendall(response_bytes)
 
+    except WrongStartupMessageError as err:
+        _send_fatal_error(
+            connection,
+            error_code=SqlState.INVALID_AUTHORIZATION_SPECIFICATION,
+            error_text=str(err),
+        )
+        return
+
     except WireEncodingError as err:
         # after bad bytes, the stream decoder cannot find the start of the next message
-        _send_fatal_error(connection, str(err))
+        _send_fatal_error(
+            connection, error_code=SqlState.PROTOCOL_VIOLATION, error_text=str(err)
+        )
         return
 
     except ConnectionResetError as err:

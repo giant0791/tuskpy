@@ -211,6 +211,45 @@ def test_backend_answers_a_backend_message_with_a_fatal_error_and_stops(
     assert type(backend_message).__name__ in error.message
 
 
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        pytest.param((("database", "sales"),), id="missing user"),
+        pytest.param((("user", ""),), id="empty user"),
+    ],
+)
+def test_backend_answers_a_startup_message_without_a_user_with_a_fatal_error_and_stops(
+    parameters, caplog
+):
+    # Arrange: the bytes are correct, but the backend needs a user name
+    caplog.set_level("DEBUG")  # the test accepts each log level
+    startup_bytes = ENCODING.encode_startup(StartupMessage(196608, parameters))
+    # a backend that does not stop at once finds the cut Query and logs a disconnect
+    cut_query_bytes = ENCODING.encode(Query("SELECT 1"))[:-1]
+
+    # Act: a backend that waits for more bytes raises a TimeoutError here
+    replies = get_replies(startup_bytes + cut_query_bytes, frontend_stays_open=True)
+
+    # Assert: no AuthenticationOk and no ReadyForQuery
+    assert [type(reply) for reply in replies] == [ErrorResponse]
+    error = replies[0]
+    assert (error.severity, error.code) == ("FATAL", "28000")
+    assert "user" in error.message
+    assert "frontend disconnected" not in caplog.text
+
+
+def test_backend_accepts_a_startup_message_with_a_user_and_an_empty_database():
+    # Arrange: only the user is mandatory
+    parameters = (("user", "alice"), ("database", ""))
+    startup_bytes = ENCODING.encode_startup(StartupMessage(196608, parameters))
+
+    # Act
+    replies = get_replies(startup_bytes)
+
+    # Assert
+    assert replies == [AuthenticationOk(), ReadyForQuery("I")]
+
+
 def test_backend_stops_when_the_frontend_closes_its_socket_before_a_fatal_error(caplog):
     # Arrange
     caplog.set_level("DEBUG")  # the test accepts each log level
